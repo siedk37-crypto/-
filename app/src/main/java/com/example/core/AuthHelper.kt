@@ -26,6 +26,12 @@ import kotlinx.coroutines.withContext
 
 private const val AUTH_TAG = "Auth"
 
+private fun getGoogleWebClientId(context: Context): String? {
+    val resourceId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+    if (resourceId == 0) return null
+    return context.getString(resourceId).takeIf { it.isNotBlank() }
+}
+
 tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
@@ -47,9 +53,7 @@ fun attemptAutoSignIn(
         onUnauthenticated()
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = getGoogleWebClientId(context) ?: run {
         onUnauthenticated()
         return
     }
@@ -91,9 +95,7 @@ fun onGoogleSignInClicked(
         onAuthError("تعذر فتح نافذة تسجيل الدخول دون سياق Activity.")
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = getGoogleWebClientId(context) ?: run {
         onAuthError("إعداد تسجيل الدخول غير مكتمل: لم يُعثر على default_web_client_id.")
         return
     }
