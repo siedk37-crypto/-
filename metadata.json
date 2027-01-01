@@ -1,0 +1,6 @@
+{
+  "name": "Marsed",
+  "description": "منصة ذكاء اصطناعي مفتوحة لتحليل الرأي العام ونوايا الجمهور وتوثيق الأدلة ومقارنة الدول",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

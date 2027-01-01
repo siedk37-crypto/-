@@ -1,0 +1,67 @@
+<resources>
+    <string name="app_name">Marsed</string>
+    <string name="brand_wordmark">MARSED</string>
+    <string name="brand_subtitle">مرصد آراء الجمهور المفتوح</string>
+    <string name="brand_tagline">افهم ما يقوله الناس، واكتشف لماذا يقولونه، واعرف كيف تتغير آراؤهم.</string>
+
+    <string name="nav_discover">استكشف</string>
+    <string name="nav_report">التقرير</string>
+    <string name="nav_chat">محادثة</string>
+    <string name="nav_archive">الأرشيف</string>
+
+    <string name="mode_topic">موضوع</string>
+    <string name="mode_question">سؤال</string>
+    <string name="mode_url">رابط</string>
+
+    <string name="input_topic_hint">مثال: السيارات الكهربائية، التعليم في مصر، الذكاء الاصطناعي…</string>
+    <string name="input_question_hint">مثال: لماذا يعترض بعض الناس على العمل عن بُعد؟</string>
+    <string name="input_url_hint">https://example.com/article</string>
+    <string name="input_comments_label">نصوص وتعليقات مصدرية (اختياري لدقة أعلى)</string>
+    <string name="input_comments_hint">الصق تعليقات حقيقية أو فقرة خبرية أو منشورات لتحليل النوايا واقتباس الأدلة مباشرةً…</string>
+
+    <string name="countries_section_label">دول للمقارنة</string>
+    <string name="analyze_button">حلّل الآن بـ Marsed</string>
+    <string name="analyzing_status">جارٍ تشغيل محرك النوايا واستخراج الأدلة…</string>
+    <string name="fetching_url_status">جارٍ قراءة محتوى الرابط…</string>
+
+    <string name="quick_prompts_title">أفكار استكشاف سريعة</string>
+
+    <string name="tab_overview">ملخص</string>
+    <string name="tab_intents">نوايا الجمهور</string>
+    <string name="tab_arguments">الآراء والحجج</string>
+    <string name="tab_countries">مقارنة الدول</string>
+    <string name="tab_evidence">بطاقة الأدلة</string>
+
+    <string name="save_report">حفظ في الأرشيف</string>
+    <string name="report_saved">تم الحفظ في الأرشيف</string>
+    <string name="share_report">مشاركة التقرير</string>
+    <string name="delete_report">حذف التقرير</string>
+
+    <string name="chat_title">محادثة التقرير</string>
+    <string name="chat_input_hint">اسأل عن النوايا أو الحجج أو التوصيات…</string>
+    <string name="send_message">إرسال</string>
+    <string name="copy_message">نسخ</string>
+    <string name="message_copied">تم نسخ النص</string>
+
+    <string name="archive_title">أرشيف التقارير السحابي</string>
+    <string name="archive_signin_title">احفظ تقاريرك عبر أجهزتك</string>
+    <string name="archive_signin_desc">سجّل الدخول بحساب Google لحفظ تقارير Marsed ومحادثاتها والوصول إليها من أي جهاز بأمان تام. يمكنك استخدام التحليل الفوري دون تسجيل الدخول.</string>
+    <string name="sign_in_with_google">تسجيل الدخول بحساب Google</string>
+    <string name="sign_out">تسجيل الخروج</string>
+    <string name="archive_empty_title">لا توجد تقارير محفوظة بعد</string>
+    <string name="archive_empty_desc">ابدأ تحليل موضوع أو تعليقات من تبويب «استكشف»، ثم اضغط «حفظ في الأرشيف» لتحتفظ بالتقرير هنا.</string>
+
+    <string name="empty_report_title">لا يوجد تقرير نشط بعد</string>
+    <string name="empty_report_desc">أدخل موضوعاً أو سؤالاً أو رابطاً مع تعليقات الجمهور في شاشة «استكشف» لإنتاج تقرير موثق بالأدلة.</string>
+    <string name="go_to_discover">الانتقال إلى الاستكشاف</string>
+
+    <string name="cd_hero_banner">صورة مرصد البيانات والأدلة الرقمية</string>
+    <string name="cd_empty_archive">رسم توضيحي لبطاقات التقارير البحثية</string>
+    <string name="cd_toggle_theme">تبديل الوضع الداكن أو الفاتح</string>
+    <string name="cd_clear_input">مسح الإدخال</string>
+    <string name="cd_pin_report">تثبيت التقرير</string>
+    <string name="cd_expand_section">عرض أو إخفاء التفاصيل</string>
+    <string name="cd_back">رجوع</string>
+    <string name="cd_cancel">إلغاء</string>
+    <string name="cd_confirm">تأكيد</string>
+</resources>

@@ -1,0 +1,152 @@
+{
+  "entities": {
+    "MarsedReport": {
+      "title": "Marsed Intelligence Report",
+      "description": "An evidence-backed open opinion intelligence and audience intent report saved by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the report owner."
+        },
+        "query": {
+          "type": "string",
+          "description": "Original topic, natural question, or URL analyzed."
+        },
+        "queryMode": {
+          "type": "string",
+          "enum": ["TOPIC", "QUESTION", "URL"],
+          "description": "Input analysis mode."
+        },
+        "sourceUrl": {
+          "type": "string",
+          "description": "Optional URL analyzed in URL mode."
+        },
+        "sourceMode": {
+          "type": "string",
+          "enum": ["USER_COMMENTS", "URL_FETCHED", "EXPLORATORY_AI"],
+          "description": "Transparency indicator describing the evidence source."
+        },
+        "countries": {
+          "type": "array",
+          "description": "Countries selected for comparison (max 10)."
+        },
+        "summary": {
+          "type": "string",
+          "description": "Executive summary of public discourse and takeaways."
+        },
+        "sentimentPositive": {
+          "type": "integer",
+          "description": "Estimated share of positive/supportive stance (0-100)."
+        },
+        "sentimentNeutral": {
+          "type": "integer",
+          "description": "Estimated share of neutral/mixed stance (0-100)."
+        },
+        "sentimentNegative": {
+          "type": "integer",
+          "description": "Estimated share of negative/opposing stance (0-100)."
+        },
+        "confidenceScore": {
+          "type": "integer",
+          "description": "Transparent evidence confidence score (0-100)."
+        },
+        "sampleCountLabel": {
+          "type": "string",
+          "description": "Label describing analyzed sample count or basis."
+        },
+        "intents": {
+          "type": "array",
+          "description": "Extracted Audience Intent Engine items (max 16)."
+        },
+        "proArguments": {
+          "type": "array",
+          "description": "Arguments supporting the topic/position (max 20)."
+        },
+        "conArguments": {
+          "type": "array",
+          "description": "Arguments opposing or criticizing (max 20)."
+        },
+        "unansweredQuestions": {
+          "type": "array",
+          "description": "Recurring unanswered audience questions (max 20)."
+        },
+        "unexpectedInsights": {
+          "type": "array",
+          "description": "Hidden sub-topics and news-vs-audience gaps (max 20)."
+        },
+        "expandedKeywords": {
+          "type": "array",
+          "description": "Auto-expanded search keywords and phrases (max 30)."
+        },
+        "countryComparisons": {
+          "type": "array",
+          "description": "Cross-country qualitative comparison entries (max 10)."
+        },
+        "dialectAndSarcasmNote": {
+          "type": "string",
+          "description": "Notes on Arabic dialects, Franco-Arabic, and sarcasm context."
+        },
+        "limitations": {
+          "type": "string",
+          "description": "Methodological limitations and anti-generalization notice."
+        },
+        "sourceNotes": {
+          "type": "string",
+          "description": "Description of evidence basis and fetched/pasted sources."
+        },
+        "chatMessages": {
+          "type": "array",
+          "description": "Follow-up Report Chat messages stored natively (max 40)."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether the report is pinned in the user's archive."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "query",
+        "queryMode",
+        "sourceMode",
+        "countries",
+        "summary",
+        "sentimentPositive",
+        "sentimentNeutral",
+        "sentimentNegative",
+        "confidenceScore",
+        "sampleCountLabel",
+        "intents",
+        "proArguments",
+        "conArguments",
+        "unansweredQuestions",
+        "unexpectedInsights",
+        "expandedKeywords",
+        "countryComparisons",
+        "dialectAndSarcasmNote",
+        "limitations",
+        "sourceNotes",
+        "chatMessages",
+        "pinned",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/MarsedReport" },
+      "description": "Private cloud archive of Marsed opinion intelligence reports owned by each authenticated user."
+    }
+  }
+}

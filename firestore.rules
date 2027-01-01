@@ -1,0 +1,117 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidStringList(val, maxItems) {
+      return val is list &&
+             val.size() <= maxItems &&
+             (val.size() == 0 || val[0] is string);
+    }
+
+    function isValidMapList(val, maxItems) {
+      return val is list &&
+             val.size() <= maxItems &&
+             (val.size() == 0 || val[0] is map);
+    }
+
+    function isValidPercentage(val) {
+      return val is int && val >= 0 && val <= 100;
+    }
+
+    function isValidMarsedReport(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.query is string && data.query.size() >= 1 && data.query.size() <= 500 &&
+             data.queryMode in ['TOPIC', 'QUESTION', 'URL'] &&
+             (!('sourceUrl' in data) || (data.sourceUrl is string && data.sourceUrl.size() <= 1000)) &&
+             data.sourceMode in ['USER_COMMENTS', 'URL_FETCHED', 'EXPLORATORY_AI'] &&
+             isValidStringList(data.countries, 10) &&
+             data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 4000 &&
+             isValidPercentage(data.sentimentPositive) &&
+             isValidPercentage(data.sentimentNeutral) &&
+             isValidPercentage(data.sentimentNegative) &&
+             isValidPercentage(data.confidenceScore) &&
+             data.sampleCountLabel is string && data.sampleCountLabel.size() <= 120 &&
+             isValidMapList(data.intents, 16) &&
+             isValidStringList(data.proArguments, 20) &&
+             isValidStringList(data.conArguments, 20) &&
+             isValidStringList(data.unansweredQuestions, 20) &&
+             isValidStringList(data.unexpectedInsights, 20) &&
+             isValidStringList(data.expandedKeywords, 30) &&
+             isValidMapList(data.countryComparisons, 10) &&
+             data.dialectAndSarcasmNote is string && data.dialectAndSarcasmNote.size() <= 1500 &&
+             data.limitations is string && data.limitations.size() <= 2000 &&
+             data.sourceNotes is string && data.sourceNotes.size() <= 2000 &&
+             isValidMapList(data.chatMessages, 40) &&
+             data.pinned is bool &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/reports/{reportId} {
+      allow get: if isOwner(userId) && isValidId(reportId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(reportId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'query', 'queryMode', 'sourceMode', 'countries',
+                         'summary', 'sentimentPositive', 'sentimentNeutral', 'sentimentNegative',
+                         'confidenceScore', 'sampleCountLabel', 'intents', 'proArguments',
+                         'conArguments', 'unansweredQuestions', 'unexpectedInsights',
+                         'expandedKeywords', 'countryComparisons', 'dialectAndSarcasmNote',
+                         'limitations', 'sourceNotes', 'chatMessages', 'pinned',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'query', 'queryMode', 'sourceUrl', 'sourceMode', 'countries',
+                         'summary', 'sentimentPositive', 'sentimentNeutral', 'sentimentNegative',
+                         'confidenceScore', 'sampleCountLabel', 'intents', 'proArguments',
+                         'conArguments', 'unansweredQuestions', 'unexpectedInsights',
+                         'expandedKeywords', 'countryComparisons', 'dialectAndSarcasmNote',
+                         'limitations', 'sourceNotes', 'chatMessages', 'pinned',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt <= request.time &&
+                       isValidMarsedReport(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(reportId) &&
+                       isValidMarsedReport(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'pinned', 'chatMessages', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(reportId);
+    }
+  }
+}

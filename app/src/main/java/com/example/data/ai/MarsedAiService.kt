@@ -1,0 +1,444 @@
+package com.example.data.ai
+
+import android.util.Log
+import com.example.data.model.AudienceIntent
+import com.example.data.model.CountryComparison
+import com.example.data.model.IntentPriority
+import com.example.data.model.MarsedCatalog
+import com.example.data.model.MarsedReport
+import com.example.data.model.QueryMode
+import com.example.data.model.ReportChatMessage
+import com.example.data.model.SourceMode
+import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
+import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
+import org.json.JSONObject
+
+private const val TAG = "MarsedAiService"
+private const val PRIMARY_MODEL = "gemini-4-hydrogen"
+private const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
+private const val PRIMARY_TIMEOUT_MS = 25_000L
+private const val FALLBACK_TIMEOUT_MS = 35_000L
+
+private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
+    "unavailable",
+    "overloaded",
+    "high demand",
+    "resource exhausted",
+    "resource_exhausted",
+    "quota",
+    "rate limit",
+    "too many requests",
+    "deadline exceeded",
+)
+
+private val marsedReportSchema = Schema.obj(
+    properties = mapOf(
+        "summary" to Schema.string(description = "ملخص تنفيذي واضح ومحايد باللغة العربية للنقاش العام وما يعنيه"),
+        "sentimentPositive" to Schema.integer(description = "نسبة التوجه المؤيد/الإيجابي التقديرية من 0 إلى 100"),
+        "sentimentNeutral" to Schema.integer(description = "نسبة التوجه المحايد/المتوازن التقديرية من 0 إلى 100"),
+        "sentimentNegative" to Schema.integer(description = "نسبة التوجه المعارض/السلبي التقديرية من 0 إلى 100"),
+        "confidenceScore" to Schema.integer(description = "درجة الثقة في التحليل من 0 إلى 100 بناءً على طبيعة الأدلة"),
+        "sampleCountLabel" to Schema.string(description = "وصف مختصر لأساس العينة مثل: 8 تعليقات مدخلة أو استكشاف تحليلي عام"),
+        "intents" to Schema.array(
+            description = "قائمة نوايا الجمهور مرتبة حسب التكرار والأولوية (4 إلى 8 عناصر)",
+            items = Schema.obj(
+                properties = mapOf(
+                    "type" to Schema.string(description = "أحد أنواع النوايا المعتمدة في Marsed"),
+                    "description" to Schema.string(description = "وصف محدد لما يريده الجمهور أو يتوقعه"),
+                    "count" to Schema.integer(description = "عدد التعليقات المطابقة إن توفرت نصوص، أو وزن نسبي من 1 إلى 10 للاستكشاف العام"),
+                    "priority" to Schema.enumeration(
+                        values = listOf("HIGH", "MEDIUM", "LOW"),
+                        description = "HIGH للأسئلة المتكررة والنقد المفيد ونية الشراء، MEDIUM لطلبات المحتوى، LOW للتعليقات العامة"
+                    ),
+                    "recommendation" to Schema.string(description = "توصية عملية مباشرة ومحددة مرتبطة بالنية"),
+                    "evidenceQuotes" to Schema.array(
+                        items = Schema.string(),
+                        description = "اقتباسات أصلية من النصوص المدخلة أو أمثلة صياغة شائعة موضحة كأمثلة تحليلية"
+                    ),
+                )
+            )
+        ),
+        "proArguments" to Schema.array(
+            items = Schema.string(),
+            description = "أبرز حجج المؤيدين للموضوع (3 إلى 5 نقاط)"
+        ),
+        "conArguments" to Schema.array(
+            items = Schema.string(),
+            description = "أبرز اعتراضات وحجج المعارضين (3 إلى 5 نقاط)"
+        ),
+        "unansweredQuestions" to Schema.array(
+            items = Schema.string(),
+            description = "الأسئلة المتكررة التي لم تجد إجابة واضحة (2 إلى 4 نقاط)"
+        ),
+        "unexpectedInsights" to Schema.array(
+            items = Schema.string(),
+            description = "موضوعات فرعية غير متوقعة أو فجوة بين الأخبار وما يناقشه الجمهور (2 إلى 4 نقاط)"
+        ),
+        "expandedKeywords" to Schema.array(
+            items = Schema.string(),
+            description = "كلمات ومصطلحات بحث موسّعة تلقائياً باللغة العربية والعامية إن لزم (5 إلى 8 مصطلحات)"
+        ),
+        "countryComparisons" to Schema.array(
+            description = "مقارنة نوعية بين الدول المحددة دون تعميم مخل على الشعوب",
+            items = Schema.obj(
+                properties = mapOf(
+                    "country" to Schema.string(description = "اسم الدولة"),
+                    "tone" to Schema.string(description = "نبرة النقاش الغالبة في السياق الرقمي"),
+                    "localConcerns" to Schema.string(description = "القضايا والهموم المحلية المرتبطة بالموضوع"),
+                    "dialectNote" to Schema.string(description = "ملاحظات لغوية أو لهجات أو عربيزي أو سخرية"),
+                    "priorities" to Schema.string(description = "أولويات الجمهور في النقاش"),
+                )
+            )
+        ),
+        "dialectAndSarcasmNote" to Schema.string(description = "تحليل مختصر للهجات العربية أو العربيزي أو السخرية إن وُجدت"),
+        "limitations" to Schema.string(description = "القيود المنهجية بصراحة تامة (مثل أن النقاشات الرقمية ليست استطلاع رأي إحصائياً)"),
+        "sourceNotes" to Schema.string(description = "توضيح دقيق لما تم الاعتماد عليه: تعليقات مدخلة، نص رابط مجلوب، أو تحليل استكشافي عام"),
+    )
+)
+
+class MarsedAiService {
+    private val systemPrompt = content {
+        text(
+            """
+            أنت محرك التحليل الرئيسي لمنصة MARSED (مرصد آراء الجمهور المفتوح ومحرك نوايا الجمهور Audience Intent Engine).
+            مهمتك: فهم ما يقوله الناس، واكتشاف لماذا يقولونه، ومعرفة ماذا يريدون فعله (النوايا) بالأدلة والشفافية.
+
+            القواعد الصارمة:
+            1. التزم باللغة العربية الواضحة والاحترافية والمنهجية المحايدة.
+            2. صنّف النوايا باستخدام الأنواع الثمانية المعتمدة فقط:
+               ${MarsedCatalog.intentTypes.joinToString(" | ")}
+            3. قواعد الأولوية:
+               - HIGH: أسئلة متكررة تحتاج إجابة + نقد مفيد/اقتراح تحسين + نية شراء أو اهتمام تجاري.
+               - MEDIUM: طلبات محتوى + طلب تعاون/رعاية.
+               - LOW: اعتراض عام أو مشاركة تجربة أو دعوة عامة للتفاعل.
+            4. الشفافية والأمانة العلمية:
+               - إذا زوّدك المستخدم بتعليقات أو نص مصدر، فاقتبس منها حرفياً في evidenceQuotes واحسب التكرارات الفعلية ولا تختلق تعليقات غير موجودة.
+               - إذا كان الطلب استكشافاً عاماً بدون تعليقات مدخلة، فوضح بصراحة في limitations و sourceNotes أن هذا استكشاف تحليلي أولي لمحاور النقاش المعتادة وليس إحصاءً حياً أو استطلاعاً ممثلاً، واخفض confidenceScore إلى نطاق 45–68، واجعل evidenceQuotes أمثلة توضيحية مصاغة كأنماط متكررة ("مثال نمطي: ...").
+               - راعِ اللهجات العربية (مصرية، خليجية، مغاربية، شامية)، العربيزي، والأخطاء الإملائية، والسخرية عند تحليل المعنى.
+               - لا تحوّل مقارنة الدول إلى أحكام أو تعميمات مطلقة على شعوب بأكملها.
+            5. يجب أن يكون مجموع sentimentPositive + sentimentNeutral + sentimentNegative مساوياً تقريباً لـ 100.
+            """.trimIndent()
+        )
+    }
+
+    private fun reportGenerationConfig(level: ThinkingLevel) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = marsedReportSchema
+        maxOutputTokens = 8192
+        thinkingConfig = thinkingConfig {
+            thinkingLevel = level
+        }
+    }
+
+    private fun chatGenerationConfig(level: ThinkingLevel) = generationConfig {
+        thinkingConfig = thinkingConfig {
+            thinkingLevel = level
+        }
+    }
+
+    private val primaryReportModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = PRIMARY_MODEL,
+            generationConfig = reportGenerationConfig(ThinkingLevel.LOW),
+            systemInstruction = systemPrompt,
+        )
+    }
+
+    private val fallbackReportModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = FALLBACK_MODEL,
+            generationConfig = reportGenerationConfig(ThinkingLevel.MINIMAL),
+            systemInstruction = systemPrompt,
+        )
+    }
+
+    private val primaryChatModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = PRIMARY_MODEL,
+            generationConfig = chatGenerationConfig(ThinkingLevel.LOW),
+            systemInstruction = content {
+                text(
+                    "أنت مساعد محادثة التقرير داخل منصة MARSED. أجب دائماً باللغة العربية بأسلوب مباشر وعملي وبأدلة مأخوذة من التقرير المرفق فقط. لا تختلق إحصاءات غير موجودة في التقرير. عند السؤال عن النوايا أو السعر أو المحتوى المقترح، اربط إجابتك مباشرةً بالنية والتكرار والأولوية والقيود المنهجية."
+                )
+            },
+        )
+    }
+
+    private val fallbackChatModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = FALLBACK_MODEL,
+            generationConfig = chatGenerationConfig(ThinkingLevel.MINIMAL),
+            systemInstruction = content {
+                text(
+                    "أنت مساعد محادثة التقرير داخل منصة MARSED. أجب دائماً باللغة العربية بأسلوب مباشر وعملي وبأدلة مأخوذة من التقرير المرفق فقط. لا تختلق إحصاءات غير موجودة في التقرير. عند السؤال عن النوايا أو السعر أو المحتوى المقترح، اربط إجابتك مباشرةً بالنية والتكرار والأولوية والقيود المنهجية."
+                )
+            },
+        )
+    }
+
+    private fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) {
+            return true
+        }
+        if (e is ServerException) {
+            val message = e.message.orEmpty().lowercase()
+            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+                return false
+            }
+            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+        }
+        return false
+    }
+
+    private suspend fun <T> runWithFallback(
+        primary: GenerativeModel,
+        fallback: GenerativeModel,
+        block: suspend (GenerativeModel) -> T,
+    ): T {
+        try {
+            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) {
+                throw e
+            }
+            Log.w(TAG, "Primary model hit transient error; falling back", e)
+        }
+        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
+    }
+
+    suspend fun analyzeOpinion(
+        query: String,
+        queryMode: QueryMode,
+        countries: List<String>,
+        userComments: String,
+        fetchedUrlTitle: String? = null,
+        fetchedUrlExcerpt: String? = null,
+        urlFetchNotice: String? = null,
+        sourceUrl: String? = null,
+    ): MarsedReport {
+        val effectiveSourceMode = when {
+            userComments.isNotBlank() -> SourceMode.USER_COMMENTS
+            !fetchedUrlExcerpt.isNullOrBlank() -> SourceMode.URL_FETCHED
+            else -> SourceMode.EXPLORATORY_AI
+        }
+
+        val promptText = buildString {
+            appendLine("نوع التحليل المطلوب: ${queryMode.labelAr}")
+            appendLine("الموضوع أو السؤال أو الرابط: $query")
+            if (!sourceUrl.isNullOrBlank()) {
+                appendLine("الرابط: $sourceUrl")
+            }
+            appendLine("الدول المطلوب مقارنتها: ${if (countries.isEmpty()) "مصر، السعودية" else countries.joinToString("، ")}")
+            appendLine("أساس الأدلة المتاح: ${effectiveSourceMode.labelAr}")
+            if (!fetchedUrlTitle.isNullOrBlank() && !fetchedUrlExcerpt.isNullOrBlank()) {
+                appendLine()
+                appendLine("--- محتوى الرابط المجلوب ---")
+                appendLine("العنوان: $fetchedUrlTitle")
+                appendLine(fetchedUrlExcerpt.take(3500))
+                appendLine("فرّق بوضوح بين مضمون الرابط الأصلي وبين النقاشات العامة المتوقعة حول موضوعه.")
+            } else if (!urlFetchNotice.isNullOrBlank()) {
+                appendLine("ملاحظة تقنية حول الرابط: $urlFetchNotice")
+            }
+            if (userComments.isNotBlank()) {
+                appendLine()
+                appendLine("--- نصوص وتعليقات الجمهور المدخلة من المستخدم (المصدر الأساسي للأدلة) ---")
+                appendLine(userComments.take(6000))
+            }
+            appendLine()
+            appendLine("قدّم التقرير الكامل وفق المخطط المطلوب JSON.")
+        }
+
+        val jsonString = runWithFallback(
+            primary = primaryReportModel,
+            fallback = fallbackReportModel,
+        ) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(promptText).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    buffer.append(delta)
+                }
+            }
+            buffer.toString()
+        }
+
+        if (jsonString.isBlank()) {
+            throw IllegalStateException("أعاد نموذج الذكاء الاصطناعي استجابة فارغة.")
+        }
+
+        return parseReportJson(
+            jsonString = jsonString,
+            query = query,
+            queryMode = queryMode,
+            sourceUrl = sourceUrl?.takeIf { it.isNotBlank() },
+            sourceMode = effectiveSourceMode,
+            countries = countries.ifEmpty { listOf("مصر", "السعودية") },
+            urlFetchNotice = urlFetchNotice,
+        )
+    }
+
+    suspend fun sendReportChatMessage(
+        report: MarsedReport,
+        history: List<ReportChatMessage>,
+        userMessage: String,
+        onStreamingDelta: (String) -> Unit,
+    ): String {
+        val reportContext = buildString {
+            appendLine("ملخص التقرير النشط:")
+            appendLine("الموضوع: ${report.query}")
+            appendLine("أساس الأدلة: ${report.sourceModeEnum().labelAr} | الثقة: ${report.confidenceScore}% | ${report.sampleCountLabel}")
+            appendLine("الملخص: ${report.summary}")
+            appendLine("التوجهات: مؤيد ${report.sentimentPositive}% | محايد ${report.sentimentNeutral}% | معارض ${report.sentimentNegative}%")
+            if (report.intents.isNotEmpty()) {
+                appendLine("نوايا الجمهور:")
+                report.intents.forEach {
+                    appendLine("- ${it.type} [أولوية: ${it.priorityEnum().labelAr} | عدد: ${it.count}]: ${it.description} | توصية: ${it.recommendation} | أدلة: ${it.evidenceQuotes.joinToString(" / ")}")
+                }
+            }
+            if (report.proArguments.isNotEmpty()) appendLine("حجج المؤيدين: ${report.proArguments.joinToString("؛ ")}")
+            if (report.conArguments.isNotEmpty()) appendLine("اعتراضات المعارضين: ${report.conArguments.joinToString("؛ ")}")
+            if (report.unansweredQuestions.isNotEmpty()) appendLine("أسئلة بلا إجابة: ${report.unansweredQuestions.joinToString("؛ ")}")
+            if (report.unexpectedInsights.isNotEmpty()) appendLine("اكتشافات غير متوقعة: ${report.unexpectedInsights.joinToString("؛ ")}")
+            appendLine("القيود المنهجية: ${report.limitations}")
+        }
+
+        val chatHistory = buildList {
+            add(content("user") { text("سياق التقرير الحالي للرجوع إليه في كل الإجابات:\n$reportContext") })
+            add(content("model") { text("تم الاطلاع على التقرير الكامل وأدلته وقيوده المنهجية. ما سؤالك؟") })
+            history.takeLast(12).forEach { msg ->
+                add(content(if (msg.role == "model") "model" else "user") { text(msg.text) })
+            }
+        }
+
+        return runWithFallback(
+            primary = primaryChatModel,
+            fallback = fallbackChatModel,
+        ) { model ->
+            val chat = model.startChat(history = chatHistory)
+            val accumulated = StringBuilder()
+            chat.sendMessageStream(userMessage).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    accumulated.append(delta)
+                    onStreamingDelta(accumulated.toString())
+                }
+            }
+            accumulated.toString()
+        }
+    }
+
+    private fun parseReportJson(
+        jsonString: String,
+        query: String,
+        queryMode: QueryMode,
+        sourceUrl: String?,
+        sourceMode: SourceMode,
+        countries: List<String>,
+        urlFetchNotice: String?,
+    ): MarsedReport {
+        val json = JSONObject(jsonString)
+
+        val pos = json.optInt("sentimentPositive", 34).coerceIn(0, 100)
+        val neu = json.optInt("sentimentNeutral", 33).coerceIn(0, 100)
+        val neg = json.optInt("sentimentNegative", 33).coerceIn(0, 100)
+        val total = pos + neu + neg
+        val normPos: Int
+        val normNeu: Int
+        val normNeg: Int
+        if (total == 0) {
+            normPos = 34; normNeu = 33; normNeg = 33
+        } else {
+            normPos = ((pos * 100f) / total).toInt().coerceIn(0, 100)
+            normNeu = ((neu * 100f) / total).toInt().coerceIn(0, 100)
+            normNeg = (100 - normPos - normNeu).coerceIn(0, 100)
+        }
+
+        val intents = json.optJSONArray("intents").toObjectList { obj ->
+            AudienceIntent(
+                type = obj.optString("type", "سؤال يحتاج إجابة").take(120),
+                description = obj.optString("description").take(600),
+                count = obj.optInt("count", 1).coerceAtLeast(0),
+                priority = IntentPriority.fromRaw(obj.optString("priority")).name,
+                recommendation = obj.optString("recommendation").take(600),
+                evidenceQuotes = obj.optJSONArray("evidenceQuotes").toStringList(5, 350),
+            )
+        }.take(16)
+
+        val comparisons = json.optJSONArray("countryComparisons").toObjectList { obj ->
+            CountryComparison(
+                country = obj.optString("country").take(80),
+                tone = obj.optString("tone").take(200),
+                localConcerns = obj.optString("localConcerns").take(600),
+                dialectNote = obj.optString("dialectNote").take(400),
+                priorities = obj.optString("priorities").take(400),
+            )
+        }.take(10)
+
+        val rawLimitations = json.optString("limitations").take(1800)
+        val combinedLimitations = if (!urlFetchNotice.isNullOrBlank()) {
+            "$urlFetchNotice\n$rawLimitations".trim().take(2000)
+        } else {
+            rawLimitations.take(2000)
+        }
+
+        return MarsedReport(
+            query = query.take(500),
+            queryMode = queryMode.name,
+            sourceUrl = sourceUrl?.take(1000),
+            sourceMode = sourceMode.name,
+            countries = countries.take(10),
+            summary = json.optString("summary").ifBlank { "لم يتوفر ملخص نصي كافٍ." }.take(4000),
+            sentimentPositive = normPos,
+            sentimentNeutral = normNeu,
+            sentimentNegative = normNeg,
+            confidenceScore = json.optInt("confidenceScore", 60).coerceIn(0, 100),
+            sampleCountLabel = json.optString("sampleCountLabel", sourceMode.labelAr).take(120),
+            intents = intents,
+            proArguments = json.optJSONArray("proArguments").toStringList(20, 400),
+            conArguments = json.optJSONArray("conArguments").toStringList(20, 400),
+            unansweredQuestions = json.optJSONArray("unansweredQuestions").toStringList(20, 400),
+            unexpectedInsights = json.optJSONArray("unexpectedInsights").toStringList(20, 400),
+            expandedKeywords = json.optJSONArray("expandedKeywords").toStringList(30, 80),
+            countryComparisons = comparisons,
+            dialectAndSarcasmNote = json.optString("dialectAndSarcasmNote").take(1500),
+            limitations = combinedLimitations.ifBlank {
+                "النقاشات المنشورة على الإنترنت ليست بديلاً عن استطلاعات الرأي الممثلة إحصائياً."
+            },
+            sourceNotes = json.optString("sourceNotes", sourceMode.labelAr).take(2000),
+        )
+    }
+
+    private fun JSONArray?.toStringList(maxItems: Int, maxLen: Int): List<String> {
+        if (this == null) return emptyList()
+        return (0 until minOf(length(), maxItems))
+            .mapNotNull { optString(it).takeIf { s -> s.isNotBlank() }?.take(maxLen) }
+    }
+
+    private fun <T> JSONArray?.toObjectList(mapper: (JSONObject) -> T): List<T> {
+        if (this == null) return emptyList()
+        return (0 until length()).mapNotNull { optJSONObject(it)?.let(mapper) }
+    }
+}
