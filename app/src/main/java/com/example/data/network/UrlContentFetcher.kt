@@ -4,6 +4,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
@@ -61,7 +63,7 @@ class UrlContentFetcher {
         return null
     }
 
-    private fun fetchYouTubeMetadata(originalUrl: String, videoId: String): UrlFetchResult {
+    private suspend fun fetchYouTubeMetadata(originalUrl: String, videoId: String): UrlFetchResult {
         val watchUrl = "https://www.youtube.com/watch?v=$videoId"
         var title = ""
         var authorName = ""
@@ -125,7 +127,9 @@ class UrlContentFetcher {
         val cleanAuthor = decodeEntities(authorName).trim()
         val cleanDesc = decodeEntities(description).trim().take(2500)
 
-        if (cleanTitle.isBlank() && cleanDesc.isBlank()) {
+        val (youtubeComments, commentsNotice) = fetchYouTubeComments(videoId)
+
+        if (cleanTitle.isBlank() && cleanDesc.isBlank() && youtubeComments.isEmpty()) {
             return UrlFetchResult.Unavailable(
                 url = originalUrl,
                 reason = "تعذر قراءة بيانات فيديو يوتيوب (قد يكون خاصاً أو محذوفاً أو محظوراً مؤقتاً). يمكنك لصق عنوان الفيديو ووصفه أو التعليقات مباشرةً في خانة النصوص."
@@ -135,6 +139,15 @@ class UrlContentFetcher {
         val excerpt = buildString {
             appendLine("المنصة: YouTube")
             if (cleanTitle.isNotBlank()) appendLine("عنوان الفيديو: $cleanTitle")
+            if (youtubeComments.isNotEmpty()) {
+                appendLine()
+                appendLine("تعليقات جمهور حقيقية جُلبت عبر YouTube Data API v3 (${youtubeComments.size} تعليق):")
+                youtubeComments.forEachIndexed { index, comment ->
+                    appendLine("${index + 1}. $comment")
+                }
+            } else {
+                appendLine("تعليقات الجمهور: لم تُسترجع. $commentsNotice")
+            }
             if (cleanAuthor.isNotBlank()) appendLine("اسم القناة: $cleanAuthor")
             if (cleanDesc.isNotBlank()) {
                 appendLine("وصف الفيديو:")
@@ -143,14 +156,61 @@ class UrlContentFetcher {
             if (keywords.isNotEmpty()) {
                 appendLine("الكلمات المفتاحية: ${keywords.take(15).joinToString("، ")}")
             }
-            appendLine("ملاحظة مصدرية: تم جلب بيانات الفيديو العامة (العنوان، القناة، والوصف) فقط؛ تعليقات يوتيوب لا تُجلب تلقائياً. لتحليل نوايا الجمهور بالاقتباسات الحرفية الصق التعليقات في خانة النصوص المصدرية.")
+            appendLine("ملاحظة منهجية: التعليقات المسترجعة هي التعليقات العامة العليا التي أتاحتها YouTube Data API وقت الطلب؛ لا تشمل بالضرورة كل الردود أو التعليقات المحذوفة/المخفية.")
         }.trim()
 
         return UrlFetchResult.Success(
             url = watchUrl,
             title = cleanTitle.ifBlank { "فيديو يوتيوب ($videoId)" }.take(180),
-            excerpt = excerpt.take(4500),
+            excerpt = excerpt.take(12000),
         )
+    }
+
+
+    private fun fetchYouTubeComments(videoId: String): Pair<List<String>, String> {
+        return try {
+            val body = JSONObject().put("videoId", videoId).toString()
+                .toRequestBody("application/json; charset=utf-8".toMediaType())
+            val request = Request.Builder()
+                .url("https://marsed-download.vercel.app/api/youtube-comments")
+                .post(body)
+                .header("Accept", "application/json")
+                .build()
+            client.newCall(request).execute().use { response ->
+                val raw = readLimitedUtf8(response, 512_000L)
+                val json = try {
+                    JSONObject(raw)
+                } catch (_: Exception) {
+                    return@use emptyList<String>() to "خدمة جلب التعليقات رفضت الطلب (HTTP ${response.code})."
+                }
+                if (!response.isSuccessful) {
+                    val reason = json.optString("message").ifBlank {
+                        json.optString("error").ifBlank { "تعذر جلب تعليقات YouTube." }
+                    }
+                    return@use emptyList<String>() to reason
+                }
+                val items = json.optJSONArray("comments") ?: JSONArray()
+                val comments = (0 until minOf(items.length(), 100)).mapNotNull { index ->
+                    val item = items.optJSONObject(index) ?: return@mapNotNull null
+                    val text = item.optString("text").trim()
+                    if (text.isBlank()) null else {
+                        val author = item.optString("author").trim()
+                        val publishedAt = item.optString("publishedAt").take(25)
+                        val likes = item.optInt("likeCount", 0).coerceAtLeast(0)
+                        val replies = item.optInt("replyCount", 0).coerceAtLeast(0)
+                        val metadata = listOfNotNull(
+                            publishedAt.takeIf { it.isNotBlank() },
+                            "إعجابات: $likes",
+                            "ردود: $replies",
+                        ).joinToString("، ")
+                        "${author.ifBlank { "مستخدم" }} ($metadata): ${text.take(500)}"
+                    }
+                }
+                comments to if (comments.isEmpty()) "لم يعثر YouTube API على تعليقات عامة متاحة." else "تم جلب التعليقات بنجاح."
+            }
+        } catch (e: Exception) {
+            emptyList<String>() to "تعذر الاتصال بخدمة جلب التعليقات: ${e.localizedMessage ?: "خطأ اتصال"}"
+        }
     }
 
     private fun fetchGenericPage(normalized: String): UrlFetchResult {

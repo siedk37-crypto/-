@@ -296,7 +296,9 @@ class MarsedAiService(
         urlFetchNotice: String? = null,
         sourceUrl: String? = null,
     ): MarsedReport {
+        val hasFetchedYouTubeComments = fetchedUrlExcerpt?.contains("تعليقات جمهور حقيقية جُلبت عبر YouTube Data API v3") == true
         val effectiveSourceMode = when {
+            hasFetchedYouTubeComments -> SourceMode.YOUTUBE_COMMENTS
             userComments.isNotBlank() -> SourceMode.USER_COMMENTS
             !fetchedUrlExcerpt.isNullOrBlank() -> SourceMode.URL_FETCHED
             else -> SourceMode.EXPLORATORY_AI
@@ -314,9 +316,13 @@ class MarsedAiService(
                 appendLine()
                 appendLine("--- محتوى الرابط المجلوب ---")
                 appendLine("العنوان: $fetchedUrlTitle")
-                appendLine(fetchedUrlExcerpt.take(3500))
+                appendLine(fetchedUrlExcerpt.take(12000))
                 appendLine("مهم جداً: ركّز تحليلك على موضوع المحتوى الأصلي الموضح في العنوان والوصف واسم القناة أعلاه فقط. لا تحلل منصة الاستضافة (مثل يوتيوب أو المتصفحات أو الأكواد المصدرية) إلا إذا كان المحتوى نفسه يتحدث عنها.")
-                appendLine("فرّق بوضوح بين مضمون الرابط الأصلي وبين النقاشات العامة المتوقعة حول موضوعه.")
+                if (hasFetchedYouTubeComments) {
+                    appendLine("تعامل مع قسم تعليقات الجمهور باعتباره عينة تعليقات فعلية جُلبت من YouTube Data API، وليس نقاشاً متوقعاً. استخرج الاتجاهات والأسئلة والطلبات والاعتراضات مع الاستشهاد بعبارات واردة فعلاً في التعليقات. لا تعمم نتائج العينة على كل جمهور الفيديو.")
+                } else {
+                    appendLine("فرّق بوضوح بين مضمون الرابط الأصلي وبين النقاشات العامة المتوقعة حول موضوعه؛ لا تدّعِ أن تعليقات الجمهور جُمعت إذا لم تظهر في المصدر.")
+                }
             } else if (!urlFetchNotice.isNullOrBlank()) {
                 appendLine("ملاحظة تقنية حول الرابط: $urlFetchNotice")
             }

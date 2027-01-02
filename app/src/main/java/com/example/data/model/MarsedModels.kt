@@ -21,6 +21,7 @@ enum class QueryMode(val labelAr: String) {
 enum class SourceMode(val labelAr: String, val badgeAr: String) {
     USER_COMMENTS("نصوص وتعليقات مدخلة", "أدلة مباشرة"),
     URL_FETCHED("محتوى رابط مجلوب", "تحليل رابط"),
+    YOUTUBE_COMMENTS("تعليقات YouTube مجلوبة", "تعليقات فعلية"),
     EXPLORATORY_AI("استكشاف تحليلي مفتوح", "استكشاف أولي"),
     ;
 
