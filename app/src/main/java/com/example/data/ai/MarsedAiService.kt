@@ -360,7 +360,7 @@ class MarsedAiService(
                 appendLine()
                 appendLine("--- محتوى الرابط المجلوب ---")
                 appendLine("العنوان: $fetchedUrlTitle")
-                appendLine(fetchedUrlExcerpt.take(3500))
+                appendLine(fetchedUrlExcerpt.take(8000))
                 appendLine("مهم جداً: ركّز تحليلك على موضوع المحتوى الأصلي الموضح في العنوان والوصف واسم القناة أعلاه فقط. لا تحلل منصة الاستضافة (مثل يوتيوب أو المتصفحات أو الأكواد المصدرية) إلا إذا كان المحتوى نفسه يتحدث عنها.")
                 appendLine("فرّق بوضوح بين مضمون الرابط الأصلي وبين النقاشات العامة أو تعليقات الجمهور الفعلية حوله في حقل contentVsCommentsSummary.")
             } else if (!urlFetchNotice.isNullOrBlank()) {
