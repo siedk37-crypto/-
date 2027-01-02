@@ -465,7 +465,7 @@ class UrlContentFetcher(
         return UrlFetchResult.Success(
             url = watchUrl,
             title = cleanTitle.ifBlank { "فيديو يوتيوب ($videoId)" }.take(180),
-            excerpt = excerpt.take(4500),
+            excerpt = excerpt.take(9000),
             commentsBundle = commentsBundle,
             notice = if (commentsBundle == null) notice else null,
         )
