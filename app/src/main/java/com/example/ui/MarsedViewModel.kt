@@ -238,7 +238,7 @@ class MarsedViewModel(
                                 _uiState.update {
                                     it.copy(
                                         analysisState = AnalysisState.Error(
-                                            message = "لم يتم إنشاء تقرير لأن MARSED لم يتمكن من قراءة مصدر البيانات. $\{result.reason} أضف نص المحتوى أو التعليقات المصدرية ثم أعد المحاولة."
+                                            message = "لم يتم إنشاء تقرير لأن MARSED لم يتمكن من قراءة مصدر البيانات. ${result.reason} أضف نص المحتوى أو التعليقات المصدرية ثم أعد المحاولة."
                                         )
                                     )
                                 }
