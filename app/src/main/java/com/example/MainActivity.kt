@@ -89,6 +89,7 @@ import com.example.core.configureAppCheck
 import com.example.core.restartAppForAppCheck
 import com.example.core.saveDebugAppCheckToken
 import com.example.data.repository.MarsedReportRepository
+import com.example.data.local.LocalReportStore
 import com.example.ui.MarsedTab
 import com.example.ui.MarsedUiState
 import com.example.ui.MarsedViewModel
@@ -235,6 +236,11 @@ private fun MarsedAppShell(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val repository = remember(context) { MarsedReportRepository(context) }
+    val localReportStore = remember(context) { LocalReportStore(context.applicationContext) }
+
+    LaunchedEffect(localReportStore) {
+        viewModel.restoreLocalReport(localReportStore)
+    }
     val semantic = LocalMarsedColors.current
 
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
@@ -527,12 +533,13 @@ private fun MarsedAppShell(
 
                             MarsedTab.REPORT -> ReportScreen(
                                 report = uiState.activeReport,
-                                isSaved = uiState.activeReportSavedId != null,
+                                isSaved = uiState.activeReportSavedId != null || (uiState.activeReportLocalId != null && currentUser == null),
                                 isSaving = uiState.isSavingReport,
                                 onSaveClick = {
                                     viewModel.saveActiveReport(
                                         repository = repository,
                                         isSignedIn = currentUser != null,
+                                        localStore = localReportStore,
                                     )
                                 },
                                 onOpenChat = { viewModel.selectTab(MarsedTab.CHAT) },
@@ -569,7 +576,12 @@ private fun MarsedAppShell(
                                 chatMessagesCount = uiState.chatMessages.size,
                                 darkThemeOverride = uiState.darkThemeOverride,
                                 onSetThemeOverride = viewModel::setThemeOverride,
-                                onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+                                onAuthSuccess = {
+                                currentUser = Firebase.auth.currentUser
+                                if (currentUser != null && uiState.activeReportLocalId != null && uiState.activeReportSavedId == null) {
+                                    viewModel.saveActiveReport(repository, true, localReportStore)
+                                }
+                            },
                                 onAuthMessage = viewModel::showMessage,
                                 onOpenDiscover = { viewModel.selectTab(MarsedTab.DISCOVER) },
                                 onOpenReport = {
@@ -597,6 +609,7 @@ private fun MarsedAppShell(
                                             viewModel.saveActiveReport(
                                                 repository = repository,
                                                 isSignedIn = true,
+                                                localStore = localReportStore,
                                             )
                                         }
                                     },
@@ -627,6 +640,7 @@ private fun MarsedAppShell(
                         viewModel.saveActiveReport(
                             repository = repository,
                             isSignedIn = true,
+                            localStore = localReportStore,
                         )
                     },
                     onAuthError = { msg ->
