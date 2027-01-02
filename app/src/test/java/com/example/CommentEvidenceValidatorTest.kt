@@ -15,6 +15,17 @@ class CommentEvidenceValidatorTest {
     }
 
     @Test
+    fun countsOnlyCommentsContainingVerifiedQuotes() {
+        assertEquals(
+            2,
+            CommentEvidenceValidator.countMatchingComments(
+                verifiedQuotes = listOf("ما اسم الفيلم؟"),
+                sourceComments = listOf("ما اسم الفيلم؟", "لو سمحت ما اسم الفيلم؟", "الفيلم رائع")
+            )
+        )
+    }
+
+    @Test
     fun returnsNoQuotesWhenThereAreNoSourceComments() {
         assertEquals(
             emptyList<String>(),
