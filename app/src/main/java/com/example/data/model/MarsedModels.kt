@@ -269,7 +269,7 @@ data class MarsedReport(
         appendLine()
         appendLine("الملخص التنفيذي:")
         appendLine(summary)
-        if (contentSummary.isNotBlank() || contentTopics.isNotEmpty() || contentKeyPoints.isNotEmpty()) {
+        if (contentBasis.isNotBlank() || contentSummary.isNotBlank() || contentTopics.isNotEmpty() || contentKeyPoints.isNotEmpty()) {
             appendLine()
             appendLine("أولاً: تحليل المادة الأصلية")
             if (contentBasis.isNotBlank()) appendLine("أساس قراءة المادة: $contentBasis")
