@@ -1,7 +1,7 @@
 const YOUTUBE_API = "https://www.googleapis.com/youtube/v3/commentThreads";
 const VIDEO_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
 
-export default async function handler(req, res) {
+module.exports = async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
 
@@ -17,6 +17,17 @@ export default async function handler(req, res) {
       message: "YOUTUBE_API_KEY is not configured on the server.",
     });
   }
+
+  const forwarded = req.headers["x-forwarded-for"];
+  const clientIp = (Array.isArray(forwarded) ? forwarded[0] : String(forwarded || "unknown").split(",")[0]).trim();
+  const now = Date.now();
+  const bucket = globalThis.__marsedYoutubeRateLimit || (globalThis.__marsedYoutubeRateLimit = new Map());
+  const recent = (bucket.get(clientIp) || []).filter((time) => now - time < 60_000);
+  if (recent.length >= 15) {
+    return res.status(429).json({ error: "rate_limited", message: "Too many requests. Try again shortly." });
+  }
+  recent.push(now);
+  bucket.set(clientIp, recent);
 
   const videoId = typeof req.body?.videoId === "string" ? req.body.videoId.trim() : "";
   if (!VIDEO_ID_PATTERN.test(videoId)) {
