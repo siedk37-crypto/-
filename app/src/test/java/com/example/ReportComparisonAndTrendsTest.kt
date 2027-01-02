@@ -136,4 +136,35 @@ class ReportComparisonAndTrendsTest {
         assertEquals(ShiftSeverity.WATCH, alerts[1].severity)
         assertEquals(2, alerts[1].highPriorityIntentCount)
     }
+
+    @Test
+    fun detectShiftAlerts_detectsTopicAndArgumentShiftWithoutSentimentSpike() {
+        val older = MarsedReport(
+            id = "s1",
+            query = "الدفع الإلكتروني",
+            sentimentPositive = 50,
+            sentimentNegative = 25,
+            expandedKeywords = listOf("محفظة", "بطاقة"),
+            proArguments = listOf("سهولة الدفع"),
+            conArguments = listOf("انقطاع الشبكة"),
+            createdAt = Timestamp(1_700_000_000L, 0),
+        )
+        val newer = MarsedReport(
+            id = "s2",
+            query = "الدفع الإلكتروني",
+            sentimentPositive = 48,
+            sentimentNegative = 27,
+            expandedKeywords = listOf("محفظة", "رسوم التحويل", "حدود السحب"),
+            proArguments = listOf("سهولة الدفع"),
+            conArguments = listOf("انقطاع الشبكة", "ارتفاع رسوم التحويل", "ضعف الدعم الفني"),
+            createdAt = Timestamp(1_700_086_400L, 0),
+        )
+
+        val alerts = ReportComparator.detectShiftAlerts(listOf(older, newer))
+        assertEquals(1, alerts.size)
+        assertEquals(ShiftSeverity.WATCH, alerts[0].severity)
+        assertTrue(alerts[0].addedTopics.contains("رسوم التحويل"))
+        assertEquals(2, alerts[0].addedArgumentsCount)
+        assertTrue(alerts[0].messageAr.contains("تغيّر في بنية النقاش"))
+    }
 }

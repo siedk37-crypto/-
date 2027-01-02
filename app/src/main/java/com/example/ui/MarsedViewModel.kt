@@ -147,6 +147,10 @@ class MarsedViewModel(
         }
     }
 
+    fun setThemeOverride(dark: Boolean?) {
+        _uiState.update { it.copy(darkThemeOverride = dark) }
+    }
+
     fun consumeSnackbar() {
         _uiState.update { it.copy(snackbarMessage = null) }
     }
@@ -326,6 +330,24 @@ class MarsedViewModel(
                 chatStreamingText = null,
                 chatError = null,
                 activeTab = MarsedTab.REPORT,
+            )
+        }
+    }
+
+    fun prepareFollowUpAnalysis(report: MarsedReport) {
+        val mode = report.queryModeEnum()
+        val hasUrl = !report.sourceUrl.isNullOrBlank()
+        _uiState.update { state ->
+            state.copy(
+                queryMode = if (mode == QueryMode.URL && !hasUrl) QueryMode.TOPIC else mode,
+                queryInput = if (mode == QueryMode.URL && hasUrl) "" else report.query,
+                sourceUrlInput = if (mode == QueryMode.URL && hasUrl) report.sourceUrl.orEmpty() else "",
+                selectedCountries = report.countries.ifEmpty { listOf("مصر", "السعودية") }.toSet(),
+                commentsInput = "",
+                showCommentsExpanded = false,
+                analysisState = AnalysisState.Idle,
+                activeTab = MarsedTab.DISCOVER,
+                snackbarMessage = "تم تجهيز الموضوع لإعادة التحليل ورصد أي تحوّل جديد.",
             )
         }
     }

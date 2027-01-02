@@ -25,15 +25,26 @@ import org.robolectric.annotation.Config
 class RelatedSourcesAndExportTest {
 
     @Test
-    fun localeForCountry_mapsSupportedArabMarketsAndGlobal() {
+    fun localeForCountry_mapsSupportedMarketsAndNeverFallsBackToUs() {
         val fetcher = RelatedSourcesFetcher()
-        assertEquals("EG:ar", fetcher.localeForCountry("مصر").ceid)
-        assertEquals("SA:ar", fetcher.localeForCountry("السعودية").ceid)
-        assertEquals("MA:ar", fetcher.localeForCountry("المغرب").ceid)
-        assertEquals("AE:ar", fetcher.localeForCountry("الإمارات").ceid)
-        assertEquals("JO:ar", fetcher.localeForCountry("الأردن").ceid)
-        assertEquals("US:en", fetcher.localeForCountry("عالمي").ceid)
-        assertEquals("US:en", fetcher.localeForCountry("غير معروف").ceid)
+        assertEquals("EG:ar", fetcher.localeForCountry("مصر")?.ceid)
+        assertEquals("SA:ar", fetcher.localeForCountry("السعودية")?.ceid)
+        assertEquals("MA:ar", fetcher.localeForCountry("المغرب")?.ceid)
+        assertEquals("AE:ar", fetcher.localeForCountry("الإمارات")?.ceid)
+        assertEquals("JO:ar", fetcher.localeForCountry("الأردن")?.ceid)
+        assertEquals("LB:ar", fetcher.localeForCountry("لبنان")?.ceid)
+        assertEquals("KW:ar", fetcher.localeForCountry("الكويت")?.ceid)
+        assertEquals("QA:ar", fetcher.localeForCountry("قطر")?.ceid)
+        assertEquals("GB:en", fetcher.localeForCountry("GB")?.ceid)
+        assertEquals("FR:fr", fetcher.localeForCountry("فرنسا")?.ceid)
+        // Explicit global scope maps to global English edition
+        assertEquals("US:en", fetcher.localeForCountry("عالمي")?.ceid)
+        // Arab countries without verified dedicated RSS edition must NOT silently become US:en
+        assertEquals(null, fetcher.localeForCountry("العراق"))
+        assertEquals(null, fetcher.localeForCountry("تونس"))
+        // Unknown country names must NEVER silently fall back to US:en
+        assertEquals(null, fetcher.localeForCountry("غير معروف"))
+        assertEquals(listOf("العراق", "غير معروف"), fetcher.unsupportedNewsCountries(listOf("مصر", "العراق", "غير معروف")))
     }
 
     @Test
@@ -92,7 +103,8 @@ class RelatedSourcesAndExportTest {
                 )
             )
         )
-        assertTrue(formatted.contains("1. [خبر مستقل | مصر | الأهرام | Mon, 01 Jan 2027 10:00] تحليل السوق المصري"))
+        assertTrue(formatted.contains("#### أخبار مستقلة (1)"))
+        assertTrue(formatted.contains("1. [أخبار مستقلة | مصر | الأهرام | Mon, 01 Jan 2027 10:00] تحليل السوق المصري"))
     }
 
     @Test
@@ -135,7 +147,7 @@ class RelatedSourcesAndExportTest {
         assertTrue(csv.startsWith("\uFEFFsection,label,priority_or_tag"))
         assertTrue(csv.contains("\"emotion\",\"تشكك\",\"\",\"40%\""))
         assertTrue(csv.contains("\"intent\",\"سؤال يحتاج إجابة\",\"عالية\",\"4\""))
-        assertTrue(csv.contains("\"related_source\",\"تغطية مستقلة\",\"خبر مستقل | السعودية\""))
+        assertTrue(csv.contains("\"evidence_news\",\"تغطية مستقلة\",\"أخبار مستقلة | السعودية\""))
         assertTrue(csv.contains("\"limitations\""))
         assertTrue(csv.contains("\"\"اقتباس\"\""))
     }
@@ -204,11 +216,11 @@ class RelatedSourcesAndExportTest {
         )
 
         assertTrue(capturedPrompt.contains("--- نصوص وتعليقات الجمهور المدخلة من المستخدم"))
-        assertTrue(capturedPrompt.contains("--- تغطية إخبارية ومصادر مستقلة مرتبطة بالموضوع"))
-        assertTrue(capturedPrompt.contains("لا تخلط بينها وبين تعليقات الجمهور على الرابط الأصلي"))
+        assertTrue(capturedPrompt.contains("--- مصادر الأدلة المستقلة مفصولة حسب النوع"))
+        assertTrue(capturedPrompt.contains("افصل بوضوح بين الفئات الأربع للأدلة"))
         assertEquals(1, report.relatedSources.size)
         assertEquals("تقرير مستقل عن البنية التحتية", report.relatedSources[0].title)
-        assertTrue(report.toShareableText().contains("تغطية ونقاشات مستقلة مرتبطة:"))
+        assertTrue(report.toShareableText().contains("مصادر الأدلة المستقلة (مفصولة عن تعليقات الجمهور):"))
         assertTrue(report.toShareableText().contains("https://example.com/indep"))
         assertFalse(report.toShareableText().isBlank())
     }

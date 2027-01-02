@@ -113,6 +113,38 @@ data class HighlightComment(
     )
 }
 
+enum class EvidenceCategory(
+    val key: String,
+    val labelAr: String,
+    val shortLabelAr: String,
+) {
+    COMMENTS("comments", "تعليقات الجمهور", "تعليقات"),
+    DISCUSSIONS("community", "نقاشات مجتمعية", "نقاشات"),
+    NEWS("news", "أخبار مستقلة", "أخبار"),
+    ENCYCLOPEDIA("encyclopedia", "مراجع معرفية", "مراجع"),
+    ;
+
+    companion object {
+        fun fromRaw(raw: String?): EvidenceCategory = when (raw?.trim()?.lowercase()) {
+            "comments", "comment", "youtube_comments" -> COMMENTS
+            "community", "discussions", "discussion", "forum" -> DISCUSSIONS
+            "encyclopedia", "reference", "wiki", "references" -> ENCYCLOPEDIA
+            "news" -> NEWS
+            else -> entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: NEWS
+        }
+    }
+}
+
+data class EvidenceBreakdown(
+    val commentsCount: Int,
+    val discussions: List<RelatedSourceItem>,
+    val news: List<RelatedSourceItem>,
+    val references: List<RelatedSourceItem>,
+) {
+    val totalExternalCount: Int
+        get() = discussions.size + news.size + references.size
+}
+
 @Keep
 @IgnoreExtraProperties
 data class RelatedSourceItem(
@@ -121,13 +153,11 @@ data class RelatedSourceItem(
     val country: String = "",
     val url: String = "",
     val publishedAt: String = "",
-    val sourceType: String = "news",
+    val sourceType: String = EvidenceCategory.NEWS.key,
 ) {
-    fun sourceTypeLabelAr(): String = when (sourceType.lowercase()) {
-        "community" -> "نقاش مجتمعي"
-        "encyclopedia" -> "مرجع معرفي"
-        else -> "خبر مستقل"
-    }
+    fun evidenceCategory(): EvidenceCategory = EvidenceCategory.fromRaw(sourceType)
+
+    fun sourceTypeLabelAr(): String = evidenceCategory().labelAr
 
     fun toMap(): Map<String, Any> = mapOf(
         "title" to title.take(260),
@@ -211,6 +241,21 @@ data class MarsedReport(
     fun queryModeEnum(): QueryMode = QueryMode.fromRaw(queryMode)
     fun sourceModeEnum(): SourceMode = SourceMode.fromRaw(sourceMode)
 
+    fun evidenceBreakdown(): EvidenceBreakdown {
+        val grouped = relatedSources.groupBy { it.evidenceCategory() }
+        val directComments = when {
+            fetchedCommentsCount > 0 -> fetchedCommentsCount
+            highlightComments.isNotEmpty() -> highlightComments.size
+            else -> 0
+        }
+        return EvidenceBreakdown(
+            commentsCount = directComments,
+            discussions = grouped[EvidenceCategory.DISCUSSIONS].orEmpty(),
+            news = grouped[EvidenceCategory.NEWS].orEmpty(),
+            references = grouped[EvidenceCategory.ENCYCLOPEDIA].orEmpty(),
+        )
+    }
+
     fun toShareableText(): String = buildString {
         appendLine("تقرير MARSED لتحليل الرأي العام ونوايا الجمهور")
         appendLine("الموضوع: $query")
@@ -263,13 +308,23 @@ data class MarsedReport(
             appendLine("الأسئلة المتكررة:")
             unansweredQuestions.forEach { appendLine("- $it") }
         }
-        if (relatedSources.isNotEmpty()) {
+        val breakdown = evidenceBreakdown()
+        if (breakdown.totalExternalCount > 0) {
             appendLine()
-            appendLine("تغطية ونقاشات مستقلة مرتبطة:")
-            relatedSources.forEach { src ->
-                val meta = listOf(src.country, src.publisher).filter { it.isNotBlank() }.joinToString(" | ")
-                appendLine("- ${src.title}${if (meta.isNotBlank()) " ($meta)" else ""}")
-                if (src.url.isNotBlank()) appendLine("  ${src.url}")
+            appendLine("مصادر الأدلة المستقلة (مفصولة عن تعليقات الجمهور):")
+            listOf(
+                EvidenceCategory.NEWS to breakdown.news,
+                EvidenceCategory.DISCUSSIONS to breakdown.discussions,
+                EvidenceCategory.ENCYCLOPEDIA to breakdown.references,
+            ).forEach { (category, items) ->
+                if (items.isNotEmpty()) {
+                    appendLine("[${category.labelAr} — ${items.size}]")
+                    items.forEach { src ->
+                        val meta = listOf(src.country, src.publisher).filter { it.isNotBlank() }.joinToString(" | ")
+                        appendLine("- ${src.title}${if (meta.isNotBlank()) " ($meta)" else ""}")
+                        if (src.url.isNotBlank()) appendLine("  ${src.url}")
+                    }
+                }
             }
         }
         if (limitations.isNotBlank()) {
@@ -280,15 +335,70 @@ data class MarsedReport(
     }
 }
 
+data class MarsedCountry(
+    val nameAr: String,
+    val isoCode: String,
+    val languageCode: String,
+    val regionGroup: String,
+    val newsHl: String? = null,
+    val newsGl: String? = null,
+    val newsCeid: String? = null,
+    val featured: Boolean = false,
+) {
+    val supportsNewsRss: Boolean
+        get() = !newsHl.isNullOrBlank() && !newsGl.isNullOrBlank() && !newsCeid.isNullOrBlank()
+}
+
 object MarsedCatalog {
-    val availableCountries = listOf(
-        "مصر",
-        "السعودية",
-        "المغرب",
-        "الإمارات",
-        "الأردن",
-        "عالمي",
+    /**
+     * Structured registry with official ISO 3166-1 alpha-2 codes and explicit Google News RSS
+     * edition mappings. Countries without verified RSS editions intentionally leave news* null
+     * so MARSED never silently redirects unsupported countries to the United States feed.
+     */
+    val countriesRegistry: List<MarsedCountry> = listOf(
+        // Featured core Arab markets (verified Arabic News RSS editions)
+        MarsedCountry("مصر", "EG", "ar", "العالم العربي", newsHl = "ar", newsGl = "EG", newsCeid = "EG:ar", featured = true),
+        MarsedCountry("السعودية", "SA", "ar", "الخليج", newsHl = "ar", newsGl = "SA", newsCeid = "SA:ar", featured = true),
+        MarsedCountry("المغرب", "MA", "ar", "المغرب العربي", newsHl = "ar", newsGl = "MA", newsCeid = "MA:ar", featured = true),
+        MarsedCountry("الإمارات", "AE", "ar", "الخليج", newsHl = "ar", newsGl = "AE", newsCeid = "AE:ar", featured = true),
+        MarsedCountry("الأردن", "JO", "ar", "بلاد الشام", newsHl = "ar", newsGl = "JO", newsCeid = "JO:ar", featured = true),
+        // Additional Arab markets with verified Arabic News RSS editions
+        MarsedCountry("لبنان", "LB", "ar", "بلاد الشام", newsHl = "ar", newsGl = "LB", newsCeid = "LB:ar"),
+        MarsedCountry("الكويت", "KW", "ar", "الخليج", newsHl = "ar", newsGl = "KW", newsCeid = "KW:ar"),
+        MarsedCountry("قطر", "QA", "ar", "الخليج", newsHl = "ar", newsGl = "QA", newsCeid = "QA:ar"),
+        // Additional Arab markets tracked via context/ISO code without silent US RSS fallback
+        MarsedCountry("البحرين", "BH", "ar", "الخليج"),
+        MarsedCountry("عُمان", "OM", "ar", "الخليج"),
+        MarsedCountry("العراق", "IQ", "ar", "العالم العربي"),
+        MarsedCountry("تونس", "TN", "ar", "المغرب العربي"),
+        MarsedCountry("الجزائر", "DZ", "ar", "المغرب العربي"),
+        MarsedCountry("فلسطين", "PS", "ar", "بلاد الشام"),
+        MarsedCountry("السودان", "SD", "ar", "العالم العربي"),
+        MarsedCountry("ليبيا", "LY", "ar", "المغرب العربي"),
+        MarsedCountry("اليمن", "YE", "ar", "العالم العربي"),
+        // Major international markets with verified native News RSS editions
+        MarsedCountry("الولايات المتحدة", "US", "en", "دولي", newsHl = "en-US", newsGl = "US", newsCeid = "US:en"),
+        MarsedCountry("المملكة المتحدة", "GB", "en", "دولي", newsHl = "en-GB", newsGl = "GB", newsCeid = "GB:en"),
+        MarsedCountry("فرنسا", "FR", "fr", "دولي", newsHl = "fr", newsGl = "FR", newsCeid = "FR:fr"),
+        MarsedCountry("ألمانيا", "DE", "de", "دولي", newsHl = "de", newsGl = "DE", newsCeid = "DE:de"),
+        MarsedCountry("تركيا", "TR", "tr", "دولي", newsHl = "tr", newsGl = "TR", newsCeid = "TR:tr"),
+        MarsedCountry("كندا", "CA", "en", "دولي", newsHl = "en-CA", newsGl = "CA", newsCeid = "CA:en"),
+        // Explicit global English scope (only used when user explicitly selects "عالمي")
+        MarsedCountry("عالمي", "GLOBAL", "en", "دولي", newsHl = "en-US", newsGl = "US", newsCeid = "US:en", featured = true),
     )
+
+    val availableCountries: List<String> = countriesRegistry.map { it.nameAr }
+
+    val featuredCountries: List<MarsedCountry> = countriesRegistry.filter { it.featured }
+
+    fun findCountry(nameOrIso: String): MarsedCountry? {
+        val cleaned = nameOrIso.trim()
+        if (cleaned.isEmpty()) return null
+        return countriesRegistry.firstOrNull {
+            it.nameAr.equals(cleaned, ignoreCase = true) ||
+                it.isoCode.equals(cleaned, ignoreCase = true)
+        }
+    }
 
     val intentTypes = listOf(
         "طلب محتوى",

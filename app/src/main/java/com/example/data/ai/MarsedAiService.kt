@@ -372,9 +372,16 @@ class MarsedAiService(
             }
             if (relatedSources.isNotEmpty()) {
                 appendLine()
-                appendLine("--- تغطية إخبارية ومصادر مستقلة مرتبطة بالموضوع (حسب الدول المحددة) ---")
+                appendLine("--- مصادر الأدلة المستقلة مفصولة حسب النوع (أخبار / نقاشات مجتمعية / مراجع معرفية) ---")
                 appendLine(RelatedSourcesFetcher.formatForPrompt(relatedSources.take(12)))
-                appendLine("مهم جداً: هذه العناوين تغطية إخبارية مستقلة للسياق العام فقط. لا تخلط بينها وبين تعليقات الجمهور على الرابط الأصلي، ولا تنسبها إلى صاحب الفيديو أو إلى المستخدمين داخل الرابط، ووضّح الفرق في sourceNotes وlimitations.")
+                appendLine("مهم جداً: افصل بوضوح بين الفئات الأربع للأدلة: (1) تعليقات الجمهور المباشرة، (2) نقاشات مجتمعية مستقلة، (3) أخبار مستقلة، (4) مراجع معرفية محايدة. لا تخلط بين المصادر الخارجية وبين تعليقات الرابط الأصلي، ولا تنسبها إلى صاحب المحتوى، ووضّح ذلك في sourceNotes وlimitations.")
+            }
+            val countriesWithoutRss = countries.filter {
+                val info = MarsedCatalog.findCountry(it)
+                info == null || !info.supportsNewsRss
+            }
+            if (countriesWithoutRss.isNotEmpty()) {
+                appendLine("تنبيه جغرافي: لا يوجد موجز Google News RSS مخصص وموثق للدول التالية: ${countriesWithoutRss.joinToString("، ")}. لم يتم تحويلها تلقائياً إلى الولايات المتحدة؛ وضّح ذلك بشفافية في القيود المنهجية.")
             }
             appendLine()
             appendLine("قواعد إضافية: إذا لم توجد طوابع زمنية فعلية في التعليقات فاترك timestampInsights فارغة. ضع في emotions من 4 إلى 5 مشاعر دقيقة تعكس النبرة الفعلية. قدّم التقرير الكامل وفق المخطط المطلوب JSON.")

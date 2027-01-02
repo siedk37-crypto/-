@@ -17,19 +17,26 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CompareArrows
-import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,7 +50,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,14 +63,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import coil.compose.AsyncImage
 import com.example.R
-import com.example.core.signOutUser
+import com.example.data.analytics.ArchiveFilterMode
+import com.example.data.analytics.ArchiveQueryEngine
+import com.example.data.analytics.ArchiveSortMode
 import com.example.data.analytics.ReportComparator
 import com.example.data.analytics.ReportComparisonResult
 import com.example.data.model.MarsedReport
@@ -74,6 +81,7 @@ import com.example.ui.ArchiveUiState
 import com.example.ui.ArchiveViewModel
 import com.example.ui.components.GoogleSignInButton
 import com.example.ui.components.MarsedSourceBadge
+import com.example.ui.components.MarsedStatCard
 import com.example.ui.components.ReportComparisonDialog
 import com.example.ui.components.TrendsAndAlertsSection
 import com.example.ui.theme.LocalMarsedColors
@@ -87,6 +95,8 @@ fun ArchiveScreen(
     onAuthMessage: (String) -> Unit,
     onOpenReport: (MarsedReport) -> Unit,
     onReportDeleted: (String) -> Unit,
+    onReanalyzeReport: (MarsedReport) -> Unit = {},
+    onOpenAccount: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     if (currentUser == null) {
@@ -110,10 +120,12 @@ fun ArchiveScreen(
 
     val state by archiveViewModel.archiveState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
 
     var searchQuery by remember { mutableStateOf("") }
+    var filterMode by remember { mutableStateOf(ArchiveFilterMode.ALL) }
+    var sortMode by remember { mutableStateOf(ArchiveSortMode.PINNED_THEN_NEWEST) }
+    var countryFilter by remember { mutableStateOf<String?>(null) }
+    var showSortMenu by remember { mutableStateOf(false) }
     var reportToDelete by remember { mutableStateOf<MarsedReport?>(null) }
     var compareMode by remember { mutableStateOf(false) }
     var selectedCompareIds by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -125,6 +137,18 @@ fun ArchiveScreen(
     }
     val trendSeries = remember(loadedReports) {
         ReportComparator.buildTrendSeries(loadedReports)
+    }
+    val availableCountries = remember(loadedReports) {
+        ArchiveQueryEngine.availableCountries(loadedReports)
+    }
+    val filteredReports = remember(loadedReports, searchQuery, filterMode, countryFilter, sortMode) {
+        ArchiveQueryEngine.filterAndSort(
+            reports = loadedReports,
+            searchQuery = searchQuery,
+            filterMode = filterMode,
+            countryFilter = countryFilter,
+            sortMode = sortMode,
+        )
     }
     LaunchedEffect(state, loadedReports) {
         if (state is ArchiveUiState.Success) {
@@ -143,70 +167,77 @@ fun ArchiveScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // User profile header
+            // Archive Overview Metrics Strip (replaces duplicate profile card)
             item {
-                Card(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
+                val semantic = LocalMarsedColors.current
+                val totalCount = loadedReports.size
+                val pinnedCount = loadedReports.count { it.pinned }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        MarsedStatCard(
+                            label = "إجمالي التقارير",
+                            value = totalCount.toString(),
+                            icon = Icons.Rounded.Archive,
+                            accent = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        MarsedStatCard(
+                            label = "مثبّتة",
+                            value = pinnedCount.toString(),
+                            icon = Icons.Rounded.PushPin,
+                            accent = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        MarsedStatCard(
+                            label = "تنبيهات تحوّل",
+                            value = shiftAlerts.size.toString(),
+                            icon = Icons.Rounded.NotificationsActive,
+                            accent = if (shiftAlerts.isNotEmpty()) semantic.amber else semantic.neutral,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = MaterialTheme.shapes.medium,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            .clickable(onClick = onOpenAccount)
+                            .testTag("archive_open_account"),
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.size(44.dp),
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Person,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(18.dp),
+                                )
                                 Text(
-                                    text = (currentUser.displayName?.firstOrNull()
-                                        ?: currentUser.email?.firstOrNull()
-                                        ?: 'M').uppercaseChar().toString(),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    text = "إدارة حسابك ومراقبة الموضوعات المثبّتة",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                        }
-
-                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = currentUser.displayName?.ifBlank { null } ?: "مستخدم Marsed",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = currentUser.email.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-
-                        IconButton(
-                            onClick = {
-                                signOutUser(
-                                    credentialManager = credentialManager,
-                                    scope = scope,
-                                    onSignOutComplete = {
-                                        onAuthMessage("تم تسجيل الخروج بنجاح.")
-                                    },
-                                )
-                            },
-                            modifier = Modifier.testTag("sign_out_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Logout,
-                                contentDescription = stringResource(R.string.sign_out),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = "حسابي",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.secondary,
                             )
                         }
                     }
@@ -320,11 +351,85 @@ fun ArchiveScreen(
                         }
                     }
 
-                    val filtered = uiState.reports.filter {
-                        searchQuery.isBlank() ||
-                            it.query.contains(searchQuery, ignoreCase = true) ||
-                            it.summary.contains(searchQuery, ignoreCase = true)
+                    // Smart filter chips & sort controls
+                    if (uiState.reports.isNotEmpty()) {
+                        val countries = availableCountries
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    ArchiveFilterMode.entries.forEach { mode ->
+                                        FilterChip(
+                                            selected = filterMode == mode,
+                                            onClick = { filterMode = mode },
+                                            label = { Text(mode.labelAr) },
+                                            modifier = Modifier.testTag("archive_filter_${mode.name.lowercase()}"),
+                                        )
+                                    }
+                                    Box {
+                                        FilterChip(
+                                            selected = sortMode != ArchiveSortMode.PINNED_THEN_NEWEST,
+                                            onClick = { showSortMenu = true },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Rounded.Sort,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                            },
+                                            label = { Text(sortMode.labelAr) },
+                                            modifier = Modifier.testTag("archive_sort_button"),
+                                        )
+                                        DropdownMenu(
+                                            expanded = showSortMenu,
+                                            onDismissRequest = { showSortMenu = false },
+                                        ) {
+                                            ArchiveSortMode.entries.forEach { mode ->
+                                                DropdownMenuItem(
+                                                    text = { Text(mode.labelAr) },
+                                                    onClick = {
+                                                        sortMode = mode
+                                                        showSortMenu = false
+                                                    },
+                                                    modifier = Modifier.testTag("archive_sort_${mode.name.lowercase()}"),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                if (countries.size >= 2) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        FilterChip(
+                                            selected = countryFilter == null,
+                                            onClick = { countryFilter = null },
+                                            label = { Text("كل الدول") },
+                                        )
+                                        countries.forEach { country ->
+                                            FilterChip(
+                                                selected = countryFilter == country,
+                                                onClick = {
+                                                    countryFilter = if (countryFilter == country) null else country
+                                                },
+                                                label = { Text(country) },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
+
+                    val filtered = filteredReports
 
                     if (filtered.isEmpty()) {
                         item {
@@ -355,6 +460,7 @@ fun ArchiveScreen(
                                     }
                                 },
                                 onTogglePin = { archiveViewModel.togglePin(report) },
+                                onReanalyzeClick = { onReanalyzeReport(report) },
                                 onDeleteClick = { reportToDelete = report },
                             )
                         }
@@ -504,6 +610,7 @@ private fun SavedReportCard(
     selectionTag: String? = null,
     onClick: () -> Unit,
     onTogglePin: () -> Unit,
+    onReanalyzeClick: () -> Unit,
     onDeleteClick: () -> Unit,
 ) {
     val semantic = LocalMarsedColors.current
@@ -559,6 +666,17 @@ private fun SavedReportCard(
                     MarsedSourceBadge(sourceMode = report.sourceModeEnum())
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onReanalyzeClick,
+                        modifier = Modifier.testTag("reanalyze_report_${report.id}"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "تحديث التحليل",
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                     IconButton(onClick = onTogglePin) {
                         Icon(
                             imageVector = Icons.Rounded.PushPin,

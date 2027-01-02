@@ -5,15 +5,26 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.Bookmarks
@@ -25,10 +36,13 @@ import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +53,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -52,16 +67,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.core.AppCheckInitState
 import com.example.core.attemptAutoSignIn
@@ -78,6 +98,7 @@ import com.example.ui.screens.ArchiveScreen
 import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.ReportChatScreen
 import com.example.ui.screens.ReportScreen
+import com.example.ui.theme.LocalMarsedColors
 import com.example.ui.theme.MarsedTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -214,6 +235,7 @@ private fun MarsedAppShell(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val repository = remember(context) { MarsedReportRepository(context) }
+    val semantic = LocalMarsedColors.current
 
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
 
@@ -255,6 +277,21 @@ private fun MarsedAppShell(
         viewModel.selectTab(MarsedTab.DISCOVER)
     }
 
+    val topTitle = when (uiState.activeTab) {
+        MarsedTab.DISCOVER -> "MARSED"
+        MarsedTab.REPORT -> "تقرير الرأي العام"
+        MarsedTab.CHAT -> stringResource(R.string.chat_title)
+        MarsedTab.ARCHIVE -> stringResource(R.string.archive_title)
+        MarsedTab.ACCOUNT -> stringResource(R.string.account_title)
+    }
+    val topSubtitle = when (uiState.activeTab) {
+        MarsedTab.DISCOVER -> "مرصد آراء الجمهور المفتوح"
+        MarsedTab.REPORT -> uiState.activeReport?.query?.take(38) ?: "ابدأ استكشافاً لعرض الأدلة"
+        MarsedTab.CHAT -> if (uiState.activeReport != null) "إجابات موثقة من التقرير النشط" else "بانتظار اختيار تقرير"
+        MarsedTab.ARCHIVE -> "تقاريرك ومقارنات التحوّل السحابية"
+        MarsedTab.ACCOUNT -> if (currentUser != null) "مساحة العمل والإعدادات" else "وضع التصفح السريع"
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavRail = maxWidth >= 840.dp
 
@@ -262,61 +299,153 @@ private fun MarsedAppShell(
             contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             topBar = {
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = when (uiState.activeTab) {
-                                MarsedTab.DISCOVER -> "MARSED"
-                                MarsedTab.REPORT -> "تقرير الرأي العام"
-                                MarsedTab.CHAT -> stringResource(R.string.chat_title)
-                                MarsedTab.ARCHIVE -> stringResource(R.string.archive_title)
-                                MarsedTab.ACCOUNT -> stringResource(R.string.account_title)
-                            },
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    },
-                    actions = {
-                        IconButton(
-                            onClick = viewModel::toggleTheme,
-                            modifier = Modifier.testTag("toggle_theme_button"),
-                        ) {
-                            Icon(
-                                imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                contentDescription = stringResource(R.string.cd_toggle_theme),
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background,
-                        titleContentColor = MaterialTheme.colorScheme.onBackground,
-                    ),
-                )
+                Column {
+                    TopAppBar(
+                        title = {
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    text = topTitle,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = topSubtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        },
+                        actions = {
+                            IconButton(
+                                onClick = viewModel::toggleTheme,
+                                modifier = Modifier.testTag("toggle_theme_button"),
+                            ) {
+                                Icon(
+                                    imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                    contentDescription = stringResource(R.string.cd_toggle_theme),
+                                )
+                            }
+                            if (uiState.activeTab != MarsedTab.ACCOUNT) {
+                                IconButton(
+                                    onClick = { viewModel.selectTab(MarsedTab.ACCOUNT) },
+                                    modifier = Modifier.testTag("topbar_account_button"),
+                                ) {
+                                    Box {
+                                        val photo = currentUser?.photoUrl
+                                        if (photo != null) {
+                                            AsyncImage(
+                                                model = photo,
+                                                contentDescription = stringResource(R.string.account_title),
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(28.dp)
+                                                    .clip(CircleShape),
+                                            )
+                                        } else {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = if (currentUser != null) {
+                                                    MaterialTheme.colorScheme.primaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                                },
+                                                modifier = Modifier.size(28.dp),
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    if (currentUser != null) {
+                                                        Text(
+                                                            text = (currentUser?.displayName?.firstOrNull()
+                                                                ?: currentUser?.email?.firstOrNull()
+                                                                ?: 'M').uppercaseChar().toString(),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        )
+                                                    } else {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Person,
+                                                            contentDescription = stringResource(R.string.account_title),
+                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(18.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if (currentUser != null) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .align(Alignment.BottomStart)
+                                                    .clip(CircleShape)
+                                                    .background(semantic.support),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.background,
+                            titleContentColor = MaterialTheme.colorScheme.onBackground,
+                        ),
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                }
             },
             bottomBar = {
                 if (!useNavRail) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                    ) {
-                        marsedDestinations.forEach { dest ->
-                            val selected = uiState.activeTab == dest.tab
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { viewModel.selectTab(dest.tab) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = stringResource(dest.labelRes),
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = stringResource(dest.labelRes),
-                                        style = MaterialTheme.typography.labelMedium,
-                                    )
-                                },
-                                modifier = Modifier.testTag(dest.testTag),
-                            )
+                    Column {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp,
+                        ) {
+                            marsedDestinations.forEach { dest ->
+                                val selected = uiState.activeTab == dest.tab
+                                val showDot = when (dest.tab) {
+                                    MarsedTab.REPORT -> uiState.activeReport != null && !selected
+                                    MarsedTab.CHAT -> uiState.chatMessages.isNotEmpty() && !selected
+                                    MarsedTab.ACCOUNT -> currentUser != null && !selected
+                                    else -> false
+                                }
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { viewModel.selectTab(dest.tab) },
+                                    icon = {
+                                        BadgedBox(
+                                            badge = {
+                                                if (showDot) {
+                                                    Badge(
+                                                        containerColor = if (dest.tab == MarsedTab.ACCOUNT) {
+                                                            semantic.support
+                                                        } else {
+                                                            MaterialTheme.colorScheme.secondary
+                                                        },
+                                                    )
+                                                }
+                                            },
+                                        ) {
+                                            Icon(
+                                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                                contentDescription = stringResource(dest.labelRes),
+                                            )
+                                        }
+                                    },
+                                    label = {
+                                        Text(
+                                            text = stringResource(dest.labelRes),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        )
+                                    },
+                                    modifier = Modifier.testTag(dest.testTag),
+                                )
+                            }
                         }
                     }
                 }
@@ -333,14 +462,34 @@ private fun MarsedAppShell(
                     ) {
                         marsedDestinations.forEach { dest ->
                             val selected = uiState.activeTab == dest.tab
+                            val showDot = when (dest.tab) {
+                                MarsedTab.REPORT -> uiState.activeReport != null && !selected
+                                MarsedTab.CHAT -> uiState.chatMessages.isNotEmpty() && !selected
+                                MarsedTab.ACCOUNT -> currentUser != null && !selected
+                                else -> false
+                            }
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = { viewModel.selectTab(dest.tab) },
                                 icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = stringResource(dest.labelRes),
-                                    )
+                                    BadgedBox(
+                                        badge = {
+                                            if (showDot) {
+                                                Badge(
+                                                    containerColor = if (dest.tab == MarsedTab.ACCOUNT) {
+                                                        semantic.support
+                                                    } else {
+                                                        MaterialTheme.colorScheme.secondary
+                                                    },
+                                                )
+                                            }
+                                        },
+                                    ) {
+                                        Icon(
+                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                            contentDescription = stringResource(dest.labelRes),
+                                        )
+                                    }
                                 },
                                 label = { Text(stringResource(dest.labelRes)) },
                                 modifier = Modifier.testTag(dest.testTag),
@@ -350,81 +499,114 @@ private fun MarsedAppShell(
                 }
 
                 Box(modifier = Modifier.weight(1f)) {
-                    when (uiState.activeTab) {
-                        MarsedTab.DISCOVER -> DiscoverScreen(
-                            state = uiState,
-                            onSelectMode = viewModel::selectQueryMode,
-                            onQueryChange = viewModel::updateQueryInput,
-                            onUrlChange = viewModel::updateSourceUrlInput,
-                            onCommentsChange = viewModel::updateCommentsInput,
-                            onToggleComments = viewModel::toggleCommentsExpanded,
-                            onToggleCountry = viewModel::toggleCountry,
-                            onApplyQuickPrompt = viewModel::applyQuickPrompt,
-                            onAnalyzeClick = viewModel::runAnalysis,
-                            onDismissError = viewModel::clearAnalysisError,
-                            onSaveDebugToken = { raw -> saveDebugAppCheckToken(context, raw) },
-                            onRestartApp = { restartAppForAppCheck(context) },
-                        )
+                    AnimatedContent(
+                        targetState = uiState.activeTab,
+                        transitionSpec = {
+                            (fadeIn(animationSpec = tween(180)) + scaleIn(
+                                initialScale = 0.985f,
+                                animationSpec = tween(180),
+                            )) togetherWith fadeOut(animationSpec = tween(120))
+                        },
+                        label = "marsed_tab_transition",
+                    ) { tab ->
+                        when (tab) {
+                            MarsedTab.DISCOVER -> DiscoverScreen(
+                                state = uiState,
+                                onSelectMode = viewModel::selectQueryMode,
+                                onQueryChange = viewModel::updateQueryInput,
+                                onUrlChange = viewModel::updateSourceUrlInput,
+                                onCommentsChange = viewModel::updateCommentsInput,
+                                onToggleComments = viewModel::toggleCommentsExpanded,
+                                onToggleCountry = viewModel::toggleCountry,
+                                onApplyQuickPrompt = viewModel::applyQuickPrompt,
+                                onAnalyzeClick = viewModel::runAnalysis,
+                                onDismissError = viewModel::clearAnalysisError,
+                                onSaveDebugToken = { raw -> saveDebugAppCheckToken(context, raw) },
+                                onRestartApp = { restartAppForAppCheck(context) },
+                            )
 
-                        MarsedTab.REPORT -> ReportScreen(
-                            report = uiState.activeReport,
-                            isSaved = uiState.activeReportSavedId != null,
-                            isSaving = uiState.isSavingReport,
-                            onSaveClick = {
-                                viewModel.saveActiveReport(
-                                    repository = repository,
-                                    isSignedIn = currentUser != null,
-                                )
-                            },
-                            onOpenChat = { viewModel.selectTab(MarsedTab.CHAT) },
-                            onGoToDiscover = { viewModel.selectTab(MarsedTab.DISCOVER) },
-                        )
+                            MarsedTab.REPORT -> ReportScreen(
+                                report = uiState.activeReport,
+                                isSaved = uiState.activeReportSavedId != null,
+                                isSaving = uiState.isSavingReport,
+                                onSaveClick = {
+                                    viewModel.saveActiveReport(
+                                        repository = repository,
+                                        isSignedIn = currentUser != null,
+                                    )
+                                },
+                                onOpenChat = { viewModel.selectTab(MarsedTab.CHAT) },
+                                onReanalyzeClick = {
+                                    uiState.activeReport?.let(viewModel::prepareFollowUpAnalysis)
+                                },
+                                onGoToDiscover = { viewModel.selectTab(MarsedTab.DISCOVER) },
+                            )
 
-                        MarsedTab.CHAT -> ReportChatScreen(
-                            report = uiState.activeReport,
-                            messages = uiState.chatMessages,
-                            streamingText = uiState.chatStreamingText,
-                            isLoading = uiState.isChatLoading,
-                            errorMessage = uiState.chatError,
-                            onSendMessage = { text ->
-                                viewModel.sendChatMessage(
-                                    messageText = text,
-                                    repository = repository,
-                                    isSignedIn = currentUser != null,
-                                )
-                            },
-                            onCopiedToast = {
-                                viewModel.showMessage(context.getString(R.string.message_copied))
-                            },
-                            onGoToDiscover = { viewModel.selectTab(MarsedTab.DISCOVER) },
-                        )
+                            MarsedTab.CHAT -> ReportChatScreen(
+                                report = uiState.activeReport,
+                                messages = uiState.chatMessages,
+                                streamingText = uiState.chatStreamingText,
+                                isLoading = uiState.isChatLoading,
+                                errorMessage = uiState.chatError,
+                                onSendMessage = { text ->
+                                    viewModel.sendChatMessage(
+                                        messageText = text,
+                                        repository = repository,
+                                        isSignedIn = currentUser != null,
+                                    )
+                                },
+                                onCopiedToast = {
+                                    viewModel.showMessage(context.getString(R.string.message_copied))
+                                },
+                                onOpenReport = { viewModel.selectTab(MarsedTab.REPORT) },
+                                onGoToDiscover = { viewModel.selectTab(MarsedTab.DISCOVER) },
+                            )
 
-                        MarsedTab.ACCOUNT -> AccountScreen(
-                            currentUser = currentUser,
-                            onAuthSuccess = { currentUser = Firebase.auth.currentUser },
-                            onAuthMessage = viewModel::showMessage,
-                            onOpenArchive = { viewModel.selectTab(MarsedTab.ARCHIVE) },
-                        )
-
-                        MarsedTab.ARCHIVE -> key(currentUser?.uid ?: "signed_out") {
-                            ArchiveScreen(
+                            MarsedTab.ACCOUNT -> AccountScreen(
                                 currentUser = currentUser,
                                 repository = repository,
-                                onAuthSuccess = {
-                                    currentUser = Firebase.auth.currentUser
-                                    // A report may have been generated before the user opened
-                                    // the archive. Save that active report after authentication.
-                                    if (currentUser != null && uiState.activeReport != null) {
-                                        viewModel.saveActiveReport(
-                                            repository = repository,
-                                            isSignedIn = true,
-                                        )
-                                    }
-                                },
+                                activeReport = uiState.activeReport,
+                                chatMessagesCount = uiState.chatMessages.size,
+                                darkThemeOverride = uiState.darkThemeOverride,
+                                onSetThemeOverride = viewModel::setThemeOverride,
+                                onAuthSuccess = { currentUser = Firebase.auth.currentUser },
                                 onAuthMessage = viewModel::showMessage,
-                                onOpenReport = viewModel::openSavedReport,
-                                onReportDeleted = viewModel::onActiveReportDeleted,
+                                onOpenDiscover = { viewModel.selectTab(MarsedTab.DISCOVER) },
+                                onOpenReport = {
+                                    viewModel.selectTab(
+                                        if (uiState.activeReport != null) MarsedTab.REPORT else MarsedTab.DISCOVER
+                                    )
+                                },
+                                onOpenChat = {
+                                    viewModel.selectTab(
+                                        if (uiState.activeReport != null) MarsedTab.CHAT else MarsedTab.DISCOVER
+                                    )
+                                },
+                                onOpenArchive = { viewModel.selectTab(MarsedTab.ARCHIVE) },
                             )
+
+                            MarsedTab.ARCHIVE -> key(currentUser?.uid ?: "signed_out") {
+                                ArchiveScreen(
+                                    currentUser = currentUser,
+                                    repository = repository,
+                                    onAuthSuccess = {
+                                        currentUser = Firebase.auth.currentUser
+                                        // A report may have been generated before the user opened
+                                        // the archive. Save that active report after authentication.
+                                        if (currentUser != null && uiState.activeReport != null) {
+                                            viewModel.saveActiveReport(
+                                                repository = repository,
+                                                isSignedIn = true,
+                                            )
+                                        }
+                                    },
+                                    onAuthMessage = viewModel::showMessage,
+                                    onOpenReport = viewModel::openSavedReport,
+                                    onReportDeleted = viewModel::onActiveReportDeleted,
+                                    onReanalyzeReport = viewModel::prepareFollowUpAnalysis,
+                                    onOpenAccount = { viewModel.selectTab(MarsedTab.ACCOUNT) },
+                                )
+                            }
                         }
                     }
                 }

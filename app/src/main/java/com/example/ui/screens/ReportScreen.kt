@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CompareArrows
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AssignmentTurnedIn
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FormatQuote
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Mood
@@ -88,6 +90,7 @@ import com.example.data.export.ReportExporter
 import com.example.data.model.AudienceIntent
 import com.example.data.model.CountryComparison
 import com.example.data.model.EmotionBreakdown
+import com.example.data.model.EvidenceCategory
 import com.example.data.model.HighlightComment
 import com.example.data.model.IntentPriority
 import com.example.data.model.MarsedReport
@@ -96,18 +99,19 @@ import com.example.data.model.TimestampInsight
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.example.ui.components.ActionPlaybookDialog
 import com.example.ui.components.ConfidenceMeterBar
 import com.example.ui.components.MarsedPriorityBadge
 import com.example.ui.components.MarsedSourceBadge
 import com.example.ui.components.SentimentArcChart
 import com.example.ui.theme.LocalMarsedColors
 
-private enum class ReportSection(val labelAr: String) {
-    OVERVIEW("ملخص وتوجهات"),
-    INTENTS("نوايا الجمهور"),
-    ARGUMENTS("الآراء والحجج"),
-    COUNTRIES("مقارنة الدول"),
-    EVIDENCE("بطاقة الأدلة"),
+private enum class ReportSection(val labelAr: String, val icon: ImageVector) {
+    OVERVIEW("ملخص وتوجهات", Icons.Rounded.Psychology),
+    INTENTS("نوايا الجمهور", Icons.Rounded.Lightbulb),
+    ARGUMENTS("الآراء والحجج", Icons.AutoMirrored.Rounded.CompareArrows),
+    COUNTRIES("مقارنة الدول", Icons.Rounded.Public),
+    EVIDENCE("بطاقة الأدلة", Icons.Rounded.CheckCircleOutline),
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -118,6 +122,7 @@ fun ReportScreen(
     isSaving: Boolean,
     onSaveClick: () -> Unit,
     onOpenChat: () -> Unit,
+    onReanalyzeClick: () -> Unit = {},
     onGoToDiscover: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -177,6 +182,7 @@ fun ReportScreen(
     var selectedSection by remember(report.query) { mutableStateOf(ReportSection.OVERVIEW) }
     var intentPriorityFilter by remember(report.query) { mutableStateOf<IntentPriority?>(null) }
     var showExportMenu by remember { mutableStateOf(false) }
+    var showPlaybookDialog by remember { mutableStateOf(false) }
     var isExporting by remember { mutableStateOf(false) }
 
     val sortedIntents = remember(report.intents, intentPriorityFilter) {
@@ -212,6 +218,12 @@ fun ReportScreen(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .background(MaterialTheme.colorScheme.secondary),
+                    )
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -242,13 +254,14 @@ fun ReportScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
 
-                        if (report.fetchedCommentsCount > 0 || report.intents.isNotEmpty() || report.relatedSources.isNotEmpty()) {
+                        val evBreakdown = remember(report) { report.evidenceBreakdown() }
+                        if (evBreakdown.commentsCount > 0 || report.intents.isNotEmpty() || evBreakdown.totalExternalCount > 0) {
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 if (report.fetchedCommentsCount > 0) {
-                                    TelemetryPill("تعليقات محلّلة", "${report.fetchedCommentsCount}")
+                                    TelemetryPill("تعليقات الجمهور", "${report.fetchedCommentsCount}")
                                 }
                                 if (report.filteredSpamCount > 0) {
                                     TelemetryPill("سبام مُصفّى", "${report.filteredSpamCount}")
@@ -259,8 +272,14 @@ fun ReportScreen(
                                 if (report.timestampInsights.isNotEmpty()) {
                                     TelemetryPill("طوابع زمنية", "${report.timestampInsights.size}")
                                 }
-                                if (report.relatedSources.isNotEmpty()) {
-                                    TelemetryPill("مصادر مستقلة", "${report.relatedSources.size}")
+                                if (evBreakdown.news.isNotEmpty()) {
+                                    TelemetryPill("أخبار مستقلة", "${evBreakdown.news.size}")
+                                }
+                                if (evBreakdown.discussions.isNotEmpty()) {
+                                    TelemetryPill("نقاشات مجتمعية", "${evBreakdown.discussions.size}")
+                                }
+                                if (evBreakdown.references.isNotEmpty()) {
+                                    TelemetryPill("مراجع معرفية", "${evBreakdown.references.size}")
                                 }
                             }
                         }
@@ -413,6 +432,39 @@ fun ReportScreen(
                                 }
                             }
                         }
+
+                        // Secondary smart actions: Action Playbook & Refresh Analysis
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = { showPlaybookDialog = true },
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("open_playbook_button"),
+                            ) {
+                                Icon(Icons.Rounded.AssignmentTurnedIn, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("خطة الاستجابة")
+                            }
+                            OutlinedButton(
+                                onClick = onReanalyzeClick,
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("reanalyze_active_report_button"),
+                            ) {
+                                Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("تحديث التحليل")
+                            }
+                        }
                     }
                 }
             }
@@ -430,6 +482,13 @@ fun ReportScreen(
                         FilterChip(
                             selected = selected,
                             onClick = { selectedSection = section },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = section.icon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
                             label = {
                                 Text(
                                     text = section.labelAr,
@@ -439,6 +498,7 @@ fun ReportScreen(
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primary,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
                             ),
                             modifier = Modifier.testTag("report_section_${section.name.lowercase()}"),
                         )
@@ -823,6 +883,13 @@ fun ReportScreen(
 
             item { Spacer(modifier = Modifier.height(16.dp)) }
         }
+    }
+
+    if (showPlaybookDialog) {
+        ActionPlaybookDialog(
+            report = report,
+            onDismiss = { showPlaybookDialog = false },
+        )
     }
 }
 
@@ -1277,103 +1344,152 @@ private fun RelatedSourcesSection(
     sources: List<RelatedSourceItem>,
     onOpenUrl: (String) -> Unit,
 ) {
+    val grouped = remember(sources) { sources.groupBy { it.evidenceCategory() } }
+    val availableCategories = remember(grouped) {
+        listOf(
+            EvidenceCategory.NEWS,
+            EvidenceCategory.DISCUSSIONS,
+            EvidenceCategory.ENCYCLOPEDIA,
+        ).filter { !grouped[it].isNullOrEmpty() }
+    }
+    var selectedCategory by remember(sources) { mutableStateOf<EvidenceCategory?>(null) }
+    val visibleCategories = remember(selectedCategory, availableCategories) {
+        if (selectedCategory == null) availableCategories else listOf(selectedCategory!!)
+    }
+
     SectionCard(
-        title = "تغطية ونقاشات مستقلة مرتبطة",
+        title = "مصادر الأدلة المستقلة (مفصولة عن التعليقات)",
         icon = Icons.Rounded.Public,
         iconTint = MaterialTheme.colorScheme.secondary,
     ) {
         Text(
-            text = "مصادر رسمية ومفتوحة (أخبار مستقلة، نقاشات مجتمعية، ومراجع معرفية) منفصلة تماماً عن تعليقات الرابط الأصلي.",
+            text = "تُفصل الأخبار المستقلة والنقاشات المجتمعية والمراجع المعرفية عن تعليقات الجمهور المباشرة لضمان دقة التحليل.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            sources.forEachIndexed { idx, source ->
-                val canOpen = source.url.startsWith("https://") || source.url.startsWith("http://")
-                val badgeColors = when (source.sourceType.lowercase()) {
-                    "community" -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
-                    "encyclopedia" -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
-                    else -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+        if (availableCategories.size > 1) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = selectedCategory == null,
+                    onClick = { selectedCategory = null },
+                    label = { Text("الكل (${sources.size})") },
+                    modifier = Modifier.testTag("evidence_filter_all"),
+                )
+                availableCategories.forEach { cat ->
+                    FilterChip(
+                        selected = selectedCategory == cat,
+                        onClick = { selectedCategory = cat },
+                        label = { Text("${cat.shortLabelAr} (${grouped[cat].orEmpty().size})") },
+                        modifier = Modifier.testTag("evidence_filter_${cat.key}"),
+                    )
                 }
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = MaterialTheme.shapes.small,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .then(
-                            if (canOpen) Modifier.clickable { onOpenUrl(source.url) } else Modifier
-                        )
-                        .testTag("related_source_item_$idx"),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            Text(
-                                text = source.title,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (canOpen) {
-                                Spacer(Modifier.width(8.dp))
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                                    contentDescription = "فتح المصدر",
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(18.dp),
-                                )
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            var runningIdx = 0
+            visibleCategories.forEach { category ->
+                val items = grouped[category].orEmpty()
+                if (items.isNotEmpty()) {
+                    Text(
+                        text = "${category.labelAr} (${items.size})",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.secondary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items.forEach { source ->
+                            val itemTagIdx = runningIdx++
+                            val canOpen = source.url.startsWith("https://") || source.url.startsWith("http://")
+                            val badgeColors = when (source.evidenceCategory()) {
+                                EvidenceCategory.DISCUSSIONS -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+                                EvidenceCategory.ENCYCLOPEDIA -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+                                else -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
                             }
-                        }
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
                             Surface(
-                                color = badgeColors.first,
-                                shape = RoundedCornerShape(999.dp),
-                            ) {
-                                Text(
-                                    text = source.sourceTypeLabelAr(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = badgeColors.second,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                )
-                            }
-                            if (source.country.isNotBlank()) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    shape = RoundedCornerShape(999.dp),
-                                ) {
-                                    Text(
-                                        text = source.country,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                shape = MaterialTheme.shapes.small,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .then(
+                                        if (canOpen) Modifier.clickable { onOpenUrl(source.url) } else Modifier
                                     )
+                                    .testTag("related_source_item_$itemTagIdx"),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.Top,
+                                    ) {
+                                        Text(
+                                            text = source.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (canOpen) {
+                                            Spacer(Modifier.width(8.dp))
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                                contentDescription = "فتح المصدر",
+                                                tint = MaterialTheme.colorScheme.secondary,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Surface(
+                                            color = badgeColors.first,
+                                            shape = RoundedCornerShape(999.dp),
+                                        ) {
+                                            Text(
+                                                text = category.shortLabelAr,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = badgeColors.second,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                        if (source.country.isNotBlank()) {
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                                shape = RoundedCornerShape(999.dp),
+                                            ) {
+                                                Text(
+                                                    text = source.country,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        }
+                                        if (source.publisher.isNotBlank()) {
+                                            Text(
+                                                text = source.publisher,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        if (source.publishedAt.isNotBlank()) {
+                                            Text(
+                                                text = "• ${source.publishedAt.take(22)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
                                 }
-                            }
-                            if (source.publisher.isNotBlank()) {
-                                Text(
-                                    text = source.publisher,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            if (source.publishedAt.isNotBlank()) {
-                                Text(
-                                    text = "• ${source.publishedAt.take(22)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
                             }
                         }
                     }

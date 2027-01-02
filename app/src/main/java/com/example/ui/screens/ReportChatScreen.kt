@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
@@ -33,12 +34,17 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,6 +73,7 @@ fun ReportChatScreen(
     errorMessage: String?,
     onSendMessage: (String) -> Unit,
     onCopiedToast: () -> Unit,
+    onOpenReport: () -> Unit = {},
     onGoToDiscover: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -143,39 +150,89 @@ fun ReportChatScreen(
                 .fillMaxSize()
                 .widthIn(max = 760.dp),
         ) {
-            // Active Report Context Strip
+            // Active Report Context Strip with mini sentiment bar & jump back to report
             Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 10.dp),
-                shape = MaterialTheme.shapes.medium,
+                shape = MaterialTheme.shapes.large,
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "محادثة مرتبطة بالتقرير:",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(18.dp),
                         )
-                        Text(
-                            text = report.query,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "محادثة موثقة • ثقة ${report.confidenceScore}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = report.query,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        TextButton(
+                            onClick = onOpenReport,
+                            modifier = Modifier.testTag("chat_open_report_button"),
+                        ) {
+                            Text("التقرير", style = MaterialTheme.typography.labelLarge)
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                    // Mini sentiment distribution bar
+                    val total = (report.sentimentPositive + report.sentimentNeutral + report.sentimentNegative).coerceAtLeast(1).toFloat()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(999.dp)),
+                    ) {
+                        if (report.sentimentPositive > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .weight((report.sentimentPositive / total).coerceAtLeast(0.02f))
+                                    .fillMaxSize()
+                                    .background(semantic.support),
+                            )
+                        }
+                        if (report.sentimentNeutral > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .weight((report.sentimentNeutral / total).coerceAtLeast(0.02f))
+                                    .fillMaxSize()
+                                    .background(semantic.neutral),
+                            )
+                        }
+                        if (report.sentimentNegative > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .weight((report.sentimentNegative / total).coerceAtLeast(0.02f))
+                                    .fillMaxSize()
+                                    .background(semantic.dissent),
+                            )
+                        }
                     }
                 }
             }
@@ -199,18 +256,48 @@ fun ReportChatScreen(
                         ) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
                                     text = "اسأل Marsed أي سؤال تكميلي عن التقرير",
                                     style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
-                                    text = "يعتمد الرد على النوايا والحجج والأدلة المستخرجة داخل هذا التقرير فقط. جرّب أحد الأسئلة السريعة بالأسفل.",
+                                    text = "يعتمد الرد على النوايا والحجج والأدلة المستخرجة داخل هذا التقرير فقط.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                MarsedCatalog.quickChatPrompts.take(3).forEachIndexed { idx, starter ->
+                                    Surface(
+                                        shape = MaterialTheme.shapes.medium,
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable(enabled = !isLoading) { onSendMessage(starter) }
+                                            .testTag("chat_starter_card_$idx"),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.AutoAwesome,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.secondary,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Text(
+                                                text = starter,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -309,6 +396,7 @@ fun ReportChatScreen(
             }
 
             // Message Composer
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

@@ -23,16 +23,19 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Comment
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Balance
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.TravelExplore
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -70,6 +73,8 @@ import com.example.data.model.QueryMode
 import com.example.ui.AnalysisState
 import com.example.ui.MarsedUiState
 import com.example.ui.components.MarsedHeroBanner
+import com.example.ui.components.MarsedSectionHeader
+import com.example.ui.components.MarsedStepBadge
 import com.example.ui.theme.LocalMarsedColors
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -121,22 +126,11 @@ fun DiscoverScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.TravelExplore,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Text(
-                                text = "محرك الاستكشاف المفتوح",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
+                        MarsedStepBadge(
+                            number = "1",
+                            title = "اختر نوع الاستكشاف وأدخل سؤالك",
+                            subtitle = "موضوع عام، سؤال طبيعي، أو رابط مباشر",
+                        )
 
                         // Mode selector: موضوع / سؤال / رابط
                         SingleChoiceSegmentedButtonRow(
@@ -236,6 +230,11 @@ fun DiscoverScreen(
                         }
 
                         // Expandable real comments / source text input
+                        MarsedStepBadge(
+                            number = "2",
+                            title = "أضف نصوصاً أو تعليقات (اختياري)",
+                            subtitle = "يرفع دقة محرك النوايا ويستخرج اقتباسات مباشرة",
+                        )
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             shape = MaterialTheme.shapes.medium,
@@ -295,36 +294,62 @@ fun DiscoverScreen(
                             )
                         }
 
-                        // Country comparison chips
+                        // Country comparison chips (structured registry with official ISO codes)
+                        var showAllCountries by remember { mutableStateOf(false) }
+                        val displayedCountries = remember(showAllCountries, state.selectedCountries) {
+                            if (showAllCountries) {
+                                MarsedCatalog.countriesRegistry
+                            } else {
+                                MarsedCatalog.countriesRegistry.filter {
+                                    it.featured || state.selectedCountries.contains(it.nameAr)
+                                }
+                            }
+                        }
+                        val countriesWithoutRss = remember(state.selectedCountries) {
+                            state.selectedCountries.mapNotNull { selected ->
+                                val info = MarsedCatalog.findCountry(selected)
+                                if (info == null || !info.supportsNewsRss) selected else null
+                            }
+                        }
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Public,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp),
+                                MarsedStepBadge(
+                                    number = "3",
+                                    title = "${stringResource(R.string.countries_section_label)} (${MarsedCatalog.countriesRegistry.size})",
+                                    modifier = Modifier.weight(1f),
                                 )
-                                Text(
-                                    text = stringResource(R.string.countries_section_label),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                TextButton(
+                                    onClick = { showAllCountries = !showAllCountries },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("toggle_all_countries_button"),
+                                ) {
+                                    Text(
+                                        text = if (showAllCountries) "إخفاء القائمة" else "عرض الكل",
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
                             }
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                MarsedCatalog.availableCountries.forEach { country ->
-                                    val selected = state.selectedCountries.contains(country)
+                                displayedCountries.forEach { countryEntry ->
+                                    val selected = state.selectedCountries.contains(countryEntry.nameAr)
                                     FilterChip(
                                         selected = selected,
-                                        onClick = { onToggleCountry(country) },
+                                        onClick = { onToggleCountry(countryEntry.nameAr) },
                                         label = {
                                             Text(
-                                                text = country,
+                                                text = if (countryEntry.isoCode == "GLOBAL") {
+                                                    countryEntry.nameAr
+                                                } else {
+                                                    "${countryEntry.nameAr} · ${countryEntry.isoCode}"
+                                                },
                                                 style = MaterialTheme.typography.labelMedium,
                                             )
                                         },
@@ -332,9 +357,17 @@ fun DiscoverScreen(
                                             selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                                             selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                         ),
-                                        modifier = Modifier.testTag("country_chip_$country"),
+                                        modifier = Modifier.testTag("country_chip_${countryEntry.isoCode.lowercase()}"),
                                     )
                                 }
+                            }
+                            if (countriesWithoutRss.isNotEmpty()) {
+                                Text(
+                                    text = "ملاحظة: لا يتوفر موجز Google News RSS موثق لـ (${countriesWithoutRss.joinToString("، ")})؛ لن يتم تحويلها تلقائياً إلى الولايات المتحدة.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("unsupported_news_country_note"),
+                                )
                             }
                         }
 
@@ -471,10 +504,10 @@ fun DiscoverScreen(
             // Quick Discovery Scenarios
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = stringResource(R.string.quick_prompts_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
+                    MarsedSectionHeader(
+                        title = stringResource(R.string.quick_prompts_title),
+                        subtitle = "اضغط لملء الاستعلام وتجربة التحليل فوراً",
+                        icon = Icons.Rounded.TravelExplore,
                     )
 
                     MarsedCatalog.quickPrompts.forEachIndexed { idx, prompt ->
@@ -522,26 +555,51 @@ fun DiscoverScreen(
                                 }
                                 Column(
                                     modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    Text(
-                                        text = prompt.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = prompt.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = if (prompt.sampleComments.isNotBlank()) {
+                                                semantic.supportContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.secondaryContainer
+                                            },
+                                        ) {
+                                            Text(
+                                                text = if (prompt.sampleComments.isNotBlank()) "تعليقات" else prompt.mode.labelAr,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (prompt.sampleComments.isNotBlank()) {
+                                                    semantic.onSupportContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                                },
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
                                     Text(
                                         text = prompt.query,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
-                                    if (prompt.sampleComments.isNotBlank()) {
-                                        Text(
-                                            text = "يتضمن عينة تعليقات جاهزة لاختبار محرك النوايا",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = semantic.support,
-                                        )
-                                    }
                                 }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
                             }
                         }
                     }
@@ -571,17 +629,20 @@ fun DiscoverScreen(
                         ) {
                             PillarItem(
                                 title = "محرك النوايا",
-                                desc = "8 نوايا وتوصيات عملية بالأولوية",
+                                desc = "8 نوايا وتوصيات بالأولوية",
+                                icon = Icons.Rounded.Psychology,
                                 modifier = Modifier.weight(1f),
                             )
                             PillarItem(
                                 title = "كشف المعارضة",
-                                desc = "حجج المؤيدين والمعارضين والأسئلة المعلّقة",
+                                desc = "حجج الطرفين والأسئلة المعلّقة",
+                                icon = Icons.Rounded.Balance,
                                 modifier = Modifier.weight(1f),
                             )
                             PillarItem(
                                 title = "شفافية الأدلة",
-                                desc = "بطاقة ثقة وقيود منهجية صريحة",
+                                desc = "بطاقة ثقة وقيود صريحة",
+                                icon = Icons.Rounded.VerifiedUser,
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -667,6 +728,7 @@ fun DiscoverScreen(
 private fun PillarItem(
     title: String,
     desc: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -676,12 +738,18 @@ private fun PillarItem(
     ) {
         Column(
             modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.size(18.dp),
+            )
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.secondary,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Bold,
             )
             Text(

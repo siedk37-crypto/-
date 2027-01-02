@@ -223,12 +223,12 @@ internal object CommentProcessor {
 
 class UrlContentFetcher(
     private val youtubeApiKey: String = BuildConfig.YOUTUBE_API_KEY,
-) {
-    private val client = OkHttpClient.Builder()
+    private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS)
         .followRedirects(true)
-        .build()
+        .build(),
+) {
 
     suspend fun fetchReadableContent(rawUrl: String): UrlFetchResult = withContext(Dispatchers.IO) {
         val trimmed = rawUrl.trim()

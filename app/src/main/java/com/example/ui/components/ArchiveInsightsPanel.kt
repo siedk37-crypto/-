@@ -18,10 +18,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import android.content.Intent
+import android.widget.Toast
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CompareArrows
 import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -40,10 +43,15 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.OutlinedButton
 import com.example.data.analytics.ReportComparator
 import com.example.data.analytics.ReportComparisonResult
 import com.example.data.analytics.SentimentShiftAlert
@@ -244,6 +252,23 @@ private fun TrendSeriesRow(
                     fontWeight = FontWeight.Bold,
                 )
             }
+            if (series.emergingKeywords.isNotEmpty() || series.newArgumentsCount > 0) {
+                val meta = buildList {
+                    if (series.emergingKeywords.isNotEmpty()) {
+                        add("محاور جديدة: ${series.emergingKeywords.take(3).joinToString("، ")}")
+                    }
+                    if (series.newArgumentsCount > 0) {
+                        add("${series.newArgumentsCount} حجج جديدة")
+                    }
+                }.joinToString(" • ")
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -308,6 +333,7 @@ fun ReportComparisonDialog(
     onOpenReport: (MarsedReport) -> Unit,
 ) {
     val semantic = LocalMarsedColors.current
+    val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.AutoMirrored.Rounded.CompareArrows, contentDescription = null) },
@@ -340,6 +366,20 @@ fun ReportComparisonDialog(
                     ReportLabelPill("أ", comparison.left.query, Modifier.weight(1f))
                     ReportLabelPill("ب", comparison.right.query, Modifier.weight(1f))
                 }
+
+                // Visual dual stacked sentiment comparison bars
+                ComparisonSentimentBar(
+                    label = "أ",
+                    positive = comparison.left.sentimentPositive,
+                    neutral = comparison.left.sentimentNeutral,
+                    negative = comparison.left.sentimentNegative,
+                )
+                ComparisonSentimentBar(
+                    label = "ب",
+                    positive = comparison.right.sentimentPositive,
+                    neutral = comparison.right.sentimentNeutral,
+                    negative = comparison.right.sentimentNegative,
+                )
 
                 HorizontalDivider()
 
@@ -395,6 +435,64 @@ fun ReportComparisonDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                if (comparison.addedKeywords.isNotEmpty()) {
+                    Text(
+                        text = "موضوعات ظهرت في ب: ${comparison.addedKeywords.take(6).joinToString("، ")}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                }
+                if (comparison.removedKeywords.isNotEmpty()) {
+                    Text(
+                        text = "موضوعات تراجعت عن أ: ${comparison.removedKeywords.take(6).joinToString("، ")}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (comparison.addedConArguments.isNotEmpty() || comparison.addedProArguments.isNotEmpty()) {
+                    Text(
+                        text = "تغيّر الحجج — مؤيدة جديدة: ${comparison.addedProArguments.size} | اعتراضات جديدة: ${comparison.addedConArguments.size}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    comparison.addedConArguments.take(2).forEach { arg ->
+                        Text(
+                            text = "• اعتراض جديد: $arg",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = semantic.dissent,
+                        )
+                    }
+                    comparison.addedProArguments.take(2).forEach { arg ->
+                        Text(
+                            text = "• حجة مؤيدة جديدة: $arg",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = semantic.support,
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, ReportComparator.toShareableText(comparison))
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, "مشاركة مقارنة التقارير"))
+                        }.onFailure {
+                            Toast.makeText(context, "تعذّر فتح قائمة المشاركة.", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("comparison_share_button"),
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("مشاركة ملخص المقارنة")
+                }
             }
         },
         confirmButton = {
@@ -414,6 +512,66 @@ fun ReportComparisonDialog(
             }
         },
     )
+}
+
+@Composable
+private fun ComparisonSentimentBar(
+    label: String,
+    positive: Int,
+    neutral: Int,
+    negative: Int,
+) {
+    val semantic = LocalMarsedColors.current
+    val total = (positive + neutral + negative).coerceAtLeast(1).toFloat()
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.secondary,
+        )
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .height(10.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        ) {
+            if (positive > 0) {
+                Box(
+                    modifier = Modifier
+                        .weight((positive / total).coerceAtLeast(0.02f))
+                        .height(10.dp)
+                        .background(semantic.support),
+                )
+            }
+            if (neutral > 0) {
+                Box(
+                    modifier = Modifier
+                        .weight((neutral / total).coerceAtLeast(0.02f))
+                        .height(10.dp)
+                        .background(semantic.neutral),
+                )
+            }
+            if (negative > 0) {
+                Box(
+                    modifier = Modifier
+                        .weight((negative / total).coerceAtLeast(0.02f))
+                        .height(10.dp)
+                        .background(semantic.dissent),
+                )
+            }
+        }
+        Text(
+            text = "$positive/$neutral/$negative",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 @Composable

@@ -53,7 +53,7 @@ class OpenSourceConnectorsTest {
         val items = connector.parseResponse(json)
         assertEquals(2, items.size)
         assertEquals("community", items[0].sourceType)
-        assertEquals("نقاش مجتمعي", items[0].sourceTypeLabelAr())
+        assertEquals("نقاشات مجتمعية", items[0].sourceTypeLabelAr())
         assertEquals("https://example.com/ev-debate", items[0].url)
         assertEquals("Hacker News · 142 نقطة · 58 تعليق", items[0].publisher)
         assertEquals("2027-01-01", items[0].publishedAt)
@@ -84,7 +84,7 @@ class OpenSourceConnectorsTest {
         val items = connector.parseResponse(json, isArabic = true)
         assertEquals(1, items.size)
         assertEquals("encyclopedia", items[0].sourceType)
-        assertEquals("مرجع معرفي", items[0].sourceTypeLabelAr())
+        assertEquals("مراجع معرفية", items[0].sourceTypeLabelAr())
         assertEquals("ويكيبيديا العربية", items[0].publisher)
         assertEquals("مرجع عربي", items[0].country)
         assertFalse(items[0].title.contains("<span"))
@@ -134,7 +134,9 @@ class OpenSourceConnectorsTest {
         assertEquals(listOf("Shared Title", "News Second", "Wiki Context"), merged.map { it.title })
 
         val promptText = RelatedSourcesFetcher.formatForPrompt(merged)
-        assertTrue(promptText.contains("[خبر مستقل | مصر] Shared Title"))
-        assertTrue(promptText.contains("[مرجع معرفي | مرجع عربي] Wiki Context"))
+        assertTrue(promptText.contains("#### أخبار مستقلة (2)"))
+        assertTrue(promptText.contains("[أخبار مستقلة | مصر] Shared Title"))
+        assertTrue(promptText.contains("#### مراجع معرفية (1)"))
+        assertTrue(promptText.contains("[مراجع معرفية | مرجع عربي] Wiki Context"))
     }
 }

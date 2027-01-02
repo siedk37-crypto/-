@@ -1,5 +1,7 @@
 package com.example.data.network
 
+import com.example.data.model.EvidenceCategory
+import com.example.data.model.MarsedCatalog
 import com.example.data.model.RelatedSourceItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -15,6 +17,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 
 data class RelatedSourcesLocale(
     val countryLabel: String,
+    val isoCode: String,
     val hl: String,
     val gl: String,
     val ceid: String,
@@ -52,14 +55,22 @@ class RelatedSourcesFetcher(
         .followRedirects(true)
         .build()
 
-    internal fun localeForCountry(country: String): RelatedSourcesLocale = when (country.trim()) {
-        "مصر" -> RelatedSourcesLocale("مصر", hl = "ar", gl = "EG", ceid = "EG:ar")
-        "السعودية" -> RelatedSourcesLocale("السعودية", hl = "ar", gl = "SA", ceid = "SA:ar")
-        "المغرب" -> RelatedSourcesLocale("المغرب", hl = "ar", gl = "MA", ceid = "MA:ar")
-        "الإمارات" -> RelatedSourcesLocale("الإمارات", hl = "ar", gl = "AE", ceid = "AE:ar")
-        "الأردن" -> RelatedSourcesLocale("الأردن", hl = "ar", gl = "JO", ceid = "JO:ar")
-        else -> RelatedSourcesLocale("عالمي", hl = "en-US", gl = "US", ceid = "US:en")
+    internal fun localeForCountry(country: String): RelatedSourcesLocale? {
+        val entry = MarsedCatalog.findCountry(country) ?: return null
+        if (!entry.supportsNewsRss) return null
+        return RelatedSourcesLocale(
+            countryLabel = entry.nameAr,
+            isoCode = entry.isoCode,
+            hl = entry.newsHl!!,
+            gl = entry.newsGl!!,
+            ceid = entry.newsCeid!!,
+        )
     }
+
+    fun unsupportedNewsCountries(countries: List<String>): List<String> =
+        countries.map { it.trim() }
+            .filter { it.isNotEmpty() && localeForCountry(it) == null }
+            .distinct()
 
     suspend fun fetchIndependentNews(
         query: String,
@@ -68,13 +79,14 @@ class RelatedSourcesFetcher(
         val cleanQuery = query.trim().take(120)
         if (cleanQuery.length < 3) return@withContext emptyList()
 
-        val targetCountries = countries.ifEmpty { listOf("مصر", "السعودية") }.take(4)
+        val targetCountries = countries.ifEmpty { listOf("مصر", "السعودية") }.take(6)
         val collected = mutableListOf<RelatedSourceItem>()
         val seenTitles = mutableSetOf<String>()
 
         for (country in targetCountries) {
             if (collected.size >= maxTotal) break
-            val locale = localeForCountry(country)
+            // Never silently redirect unsupported countries to US:en.
+            val locale = localeForCountry(country) ?: continue
             try {
                 val url = "https://news.google.com/rss/search".toHttpUrl().newBuilder()
                     .addQueryParameter("q", cleanQuery)
@@ -185,15 +197,27 @@ class RelatedSourcesFetcher(
     companion object {
         fun formatForPrompt(sources: List<RelatedSourceItem>): String {
             if (sources.isEmpty()) return ""
+            val grouped = sources.groupBy { it.evidenceCategory() }
+            val orderedCategories = listOf(
+                EvidenceCategory.NEWS,
+                EvidenceCategory.DISCUSSIONS,
+                EvidenceCategory.ENCYCLOPEDIA,
+            )
             return buildString {
-                sources.forEachIndexed { idx, src ->
-                    val meta = buildList {
-                        add(src.sourceTypeLabelAr())
-                        if (src.country.isNotBlank()) add(src.country)
-                        if (src.publisher.isNotBlank()) add(src.publisher)
-                        if (src.publishedAt.isNotBlank()) add(src.publishedAt.take(22))
-                    }.joinToString(" | ")
-                    appendLine("${idx + 1}. [$meta] ${src.title}")
+                orderedCategories.forEach { category ->
+                    val items = grouped[category].orEmpty()
+                    if (items.isNotEmpty()) {
+                        appendLine("#### ${category.labelAr} (${items.size})")
+                        items.forEachIndexed { idx, src ->
+                            val meta = buildList {
+                                add(category.labelAr)
+                                if (src.country.isNotBlank()) add(src.country)
+                                if (src.publisher.isNotBlank()) add(src.publisher)
+                                if (src.publishedAt.isNotBlank()) add(src.publishedAt.take(22))
+                            }.joinToString(" | ")
+                            appendLine("${idx + 1}. [$meta] ${src.title}")
+                        }
+                    }
                 }
             }.trim()
         }
