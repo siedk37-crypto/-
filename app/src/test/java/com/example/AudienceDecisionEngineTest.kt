@@ -74,6 +74,25 @@ class AudienceDecisionEngineTest {
     }
 
     @Test
+    fun highPriorityIntentWithZeroSupportingComments_doesNotDriveDecision() {
+        val result = AudienceDecisionEngine.assess(
+            MarsedReport(
+                confidenceScore = 88,
+                fetchedCommentsCount = 15,
+                intents = listOf(
+                    AudienceIntent(
+                        type = "طلب محتوى",
+                        count = 0,
+                        priority = IntentPriority.HIGH.name,
+                        evidenceQuotes = listOf("أريد المزيد")
+                    )
+                )
+            )
+        )
+        assertTrue(result.recommendation.contains("تجربة صغيرة قابلة للقياس"))
+    }
+
+    @Test
     fun zeroDirectComments_requiresEvidenceEvenWhenModelConfidenceIsHigh() {
         val result = AudienceDecisionEngine.assess(
             MarsedReport(

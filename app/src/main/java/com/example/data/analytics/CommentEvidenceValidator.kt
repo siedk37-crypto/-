@@ -11,10 +11,10 @@ object CommentEvidenceValidator {
         return candidates.asSequence()
             .map { it.trim() }
             .filter { it.length >= 4 }
-            .distinct()
+            .distinctBy(::normalize)
             .filter { quote ->
                 val normalizedQuote = normalize(quote)
-                normalizedQuote.isNotBlank() && normalizedSources.any { source ->
+                normalizedQuote.length >= 4 && normalizedSources.any { source ->
                     source.contains(normalizedQuote)
                 }
             }
@@ -24,7 +24,9 @@ object CommentEvidenceValidator {
 
     fun countMatchingComments(verifiedQuotes: List<String>, sourceComments: List<String>): Int {
         if (verifiedQuotes.isEmpty() || sourceComments.isEmpty()) return 0
-        val normalizedQuotes = verifiedQuotes.map(::normalize).filter { it.isNotBlank() }
+        val normalizedQuotes = verifiedQuotes.map(::normalize)
+            .filter { it.length >= 4 }
+            .distinct()
         return sourceComments.count { comment ->
             val normalizedComment = normalize(comment)
             normalizedQuotes.any { quote -> normalizedComment.contains(quote) }
@@ -32,5 +34,16 @@ object CommentEvidenceValidator {
     }
 
     private fun normalize(value: String): String =
-        value.lowercase().replace(Regex("\\s+"), " ").trim()
+        value.lowercase()
+            .replace(Regex("[\\u064B-\\u065F\\u0670\\u06D6-\\u06ED\\u200B-\\u200D\\uFEFF]"), "")
+            .replace('أ', 'ا')
+            .replace('إ', 'ا')
+            .replace('آ', 'ا')
+            .replace('ى', 'ي')
+            .replace('ؤ', 'و')
+            .replace('ئ', 'ي')
+            .replace('ة', 'ه')
+            .replace(Regex("[\\p{P}\\p{S}]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
 }

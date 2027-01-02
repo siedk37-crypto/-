@@ -32,4 +32,22 @@ class CommentEvidenceValidatorTest {
             CommentEvidenceValidator.filterVerifiedQuotes(listOf("مثال نمطي: سؤال"), emptyList())
         )
     }
+
+    @Test
+    fun normalizesArabicFormsWhitespaceAndPunctuation() {
+        val result = CommentEvidenceValidator.filterVerifiedQuotes(
+            candidates = listOf("أريد الفيلم؟"),
+            sourceComments = listOf("اريد  الفيلم")
+        )
+        assertEquals(listOf("أريد الفيلم؟"), result)
+    }
+
+    @Test
+    fun deduplicatesNormalizedQuotes() {
+        val result = CommentEvidenceValidator.filterVerifiedQuotes(
+            candidates = listOf("أريد الفيلم؟", "اريد الفيلم"),
+            sourceComments = listOf("اريد الفيلم")
+        )
+        assertEquals(listOf("أريد الفيلم؟"), result)
+    }
 }

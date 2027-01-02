@@ -18,7 +18,11 @@ object AudienceDecisionEngine {
     fun assess(report: MarsedReport): DecisionAssessment {
         val directSample = report.fetchedCommentsCount.coerceAtLeast(0)
         val strongestIntent = report.intents
-            .filter { it.priorityEnum() == IntentPriority.HIGH && it.evidenceQuotes.any(String::isNotBlank) }
+            .filter {
+                it.priorityEnum() == IntentPriority.HIGH &&
+                    it.count > 0 &&
+                    it.evidenceQuotes.any(String::isNotBlank)
+            }
             .maxWithOrNull(
             compareBy<com.example.data.model.AudienceIntent> {
                 when (it.priorityEnum()) { IntentPriority.HIGH -> 3; IntentPriority.MEDIUM -> 2; IntentPriority.LOW -> 1 }
@@ -46,7 +50,7 @@ object AudienceDecisionEngine {
             }
             strongestIntent != null && strongestIntent.priorityEnum() == IntentPriority.HIGH -> {
                 recommendation = strongestIntent.recommendation.ifBlank { "اختبر استجابة محدودة لنية الجمهور ذات الأولوية العالية: " + strongestIntent.type + "." }
-                rationale = "توجد نية مصنفة عالية الأولوية وتكرارها " + strongestIntent.count + " في مخرجات التحليل."
+                rationale = "توجد نية مصنفة عالية الأولوية مدعومة بـ " + strongestIntent.count + " تعليقاً مباشراً مطابقاً للاقتباسات."
                 priority = "مرتفعة"
                 alternatives += "تنفيذ تجربة محدودة قبل اعتماد التغيير على نطاق واسع."
                 alternatives += "مقارنة الاستجابة بين شرائح أو مصادر مختلفة."
