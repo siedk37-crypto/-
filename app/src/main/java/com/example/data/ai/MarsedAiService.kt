@@ -437,6 +437,7 @@ class MarsedAiService(
             sourceMode = effectiveSourceMode,
             countries = countries.ifEmpty { listOf("مصر", "السعودية") },
             urlFetchNotice = urlFetchNotice,
+            fetchedUrlExcerpt = fetchedUrlExcerpt,
             commentsBundle = combinedBundle,
             relatedSources = relatedSources.take(12),
         )
@@ -531,6 +532,7 @@ class MarsedAiService(
         sourceMode: SourceMode,
         countries: List<String>,
         urlFetchNotice: String?,
+        fetchedUrlExcerpt: String? = null,
         commentsBundle: ProcessedCommentsBundle? = null,
         relatedSources: List<RelatedSourceItem> = emptyList(),
     ): MarsedReport {
@@ -613,10 +615,15 @@ class MarsedAiService(
             sourceMode = sourceMode.name,
             countries = countries.take(10),
             summary = json.optString("summary").ifBlank { "لم يتوفر ملخص نصي كافٍ." }.take(4000),
-            contentSummary = json.optString("contentSummary").take(4000),
-            contentTopics = json.optJSONArray("contentTopics").toStringList(12, 240),
-            contentKeyPoints = json.optJSONArray("contentKeyPoints").toStringList(12, 400),
-            contentBasis = json.optString("contentBasis").take(1200),
+            contentSummary = if (fetchedUrlExcerpt.isNullOrBlank()) "" else json.optString("contentSummary").take(4000),
+            contentTopics = if (fetchedUrlExcerpt.isNullOrBlank()) emptyList() else json.optJSONArray("contentTopics").toStringList(12, 240),
+            contentKeyPoints = if (fetchedUrlExcerpt.isNullOrBlank()) emptyList() else json.optJSONArray("contentKeyPoints").toStringList(12, 400),
+            contentBasis = when {
+                fetchedUrlExcerpt.isNullOrBlank() -> "لم يتم جلب نص أو وصف موثوق للمادة الأصلية؛ لم يُنشأ ملخص للمحتوى."
+                "تفريغ الكلام/الترجمة المتاحة للفيديو" in fetchedUrlExcerpt -> "تم جلب بيانات الفيديو مع مسار ترجمة/تفريغ عام قابل للقراءة."
+                "حالة التفريغ: لم يتوفر" in fetchedUrlExcerpt -> "تم جلب العنوان والوصف المتاحين فقط؛ لم يتوفر تفريغ فيديو عام قابل للقراءة."
+                else -> "تم جلب نص الصفحة/المقال المتاح آلياً؛ قد لا يشمل أجزاء ديناميكية أو محتوى محمياً."
+            },
             sentimentPositive = normPos,
             sentimentNeutral = normNeu,
             sentimentNegative = normNeg,
