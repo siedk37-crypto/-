@@ -129,7 +129,7 @@ class UrlContentFetcher {
 
         val (youtubeComments, commentsNotice) = fetchYouTubeComments(videoId)
 
-        if (cleanTitle.isBlank() && cleanDesc.isBlank()) {
+        if (cleanTitle.isBlank() && cleanDesc.isBlank() && youtubeComments.isEmpty()) {
             return UrlFetchResult.Unavailable(
                 url = originalUrl,
                 reason = "تعذر قراءة بيانات فيديو يوتيوب (قد يكون خاصاً أو محذوفاً أو محظوراً مؤقتاً). يمكنك لصق عنوان الفيديو ووصفه أو التعليقات مباشرةً في خانة النصوص."
@@ -191,7 +191,15 @@ class UrlContentFetcher {
                     val text = item.optString("text").trim()
                     if (text.isBlank()) null else {
                         val author = item.optString("author").trim()
-                        if (author.isBlank()) text.take(500) else "$author: ${text.take(500)}"
+                        val publishedAt = item.optString("publishedAt").take(25)
+                        val likes = item.optInt("likeCount", 0).coerceAtLeast(0)
+                        val replies = item.optInt("replyCount", 0).coerceAtLeast(0)
+                        val metadata = listOfNotNull(
+                            publishedAt.takeIf { it.isNotBlank() },
+                            "إعجابات: $likes",
+                            "ردود: $replies",
+                        ).joinToString("، ")
+                        "${author.ifBlank { "مستخدم" }} ($metadata): ${text.take(500)}"
                     }
                 }
                 comments to if (comments.isEmpty()) "لم يعثر YouTube API على تعليقات عامة متاحة." else "تم جلب التعليقات بنجاح."
