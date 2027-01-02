@@ -15,12 +15,14 @@ data class ReportActionPlaybook(
     val executiveHeadline: String,
     val items: List<PlaybookActionItem>,
     val shareableText: String,
+    val decision: DecisionAssessment,
 )
 
 object ActionPlaybookBuilder {
 
     fun build(report: MarsedReport): ReportActionPlaybook {
         val actions = mutableListOf<PlaybookActionItem>()
+        val decision = AudienceDecisionEngine.assess(report)
 
         // 1. Prioritize actionable recommendations directly from Audience Intent Engine
         val orderedIntents = report.intents.sortedWith(
@@ -90,6 +92,12 @@ object ActionPlaybookBuilder {
             appendLine("خطة الاستجابة العملية — MARSED")
             appendLine("الموضوع: ${report.query}")
             appendLine("التقييم: $headline")
+            appendLine()
+            appendLine("القرار المقترح (${decision.priorityLabel}): ${decision.recommendation}")
+            appendLine("مبرراته: ${decision.rationale}")
+            appendLine("الثقة: ${decision.confidenceLabel} | الأدلة: ${decision.evidenceLabel}")
+            decision.alternatives.forEach { appendLine("بديل: $it") }
+            appendLine("تنبيه: ${decision.caveat}")
             appendLine()
             if (actions.isEmpty()) {
                 appendLine("لا توجد إجراءات تفصيلية مستخرجة لهذا التقرير بعد.")
