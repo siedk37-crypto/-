@@ -89,6 +89,27 @@ fun ActionPlaybookDialog(
                     )
                 }
 
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text("القرار المقترح: ${playbook.decision.priorityLabel}", fontWeight = FontWeight.Bold)
+                        Text(playbook.decision.recommendation, style = MaterialTheme.typography.bodyMedium)
+                        Text("لماذا؟ ${playbook.decision.rationale}", style = MaterialTheme.typography.bodySmall)
+                        Text("الثقة: ${playbook.decision.confidenceLabel}", style = MaterialTheme.typography.labelSmall)
+                        Text("الدليل: ${playbook.decision.evidenceLabel}", style = MaterialTheme.typography.labelSmall)
+                        playbook.decision.alternatives.forEach { alternative ->
+                            Text("• $alternative", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Text(playbook.decision.caveat, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+
                 if (playbook.items.isEmpty()) {
                     Text(
                         text = "لا توجد توصيات أو أسئلة معلّقة مستخرجة في هذا التقرير بعد.",
