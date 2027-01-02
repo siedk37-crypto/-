@@ -108,6 +108,7 @@ jobs:
           retention-days: 14
 
       - name: Publish APK into Vercel download site
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           mkdir -p download-site
           cp app/build/outputs/apk/debug/app-debug.apk download-site/MARSED.apk
