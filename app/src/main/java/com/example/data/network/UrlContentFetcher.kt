@@ -423,6 +423,9 @@ class UrlContentFetcher(
             }
         }
 
+        // Public caption tracks provide a stronger content basis than title/description alone.
+        val transcript = fetchYouTubeTranscript(videoId)
+
         val cleanTitle = decodeEntities(title).trim()
         val cleanAuthor = decodeEntities(authorName).trim()
         val cleanDesc = decodeEntities(description).trim().take(2500)
@@ -442,6 +445,12 @@ class UrlContentFetcher(
             if (cleanDesc.isNotBlank()) {
                 appendLine("وصف الفيديو:")
                 appendLine(cleanDesc)
+            }
+            if (transcript.isNotBlank()) {
+                appendLine("تفريغ الكلام/الترجمة المتاحة للفيديو (مصدر مباشر للمحتوى):")
+                appendLine(transcript.take(6500))
+            } else {
+                appendLine("حالة التفريغ: لم يتوفر مسار ترجمة/تفريغ عام قابل للقراءة؛ بيانات المحتوى تقتصر على العنوان والوصف المتاحين.")
             }
             if (keywords.isNotEmpty()) {
                 appendLine("الكلمات المفتاحية: ${keywords.take(15).joinToString("، ")}")
@@ -531,6 +540,57 @@ class UrlContentFetcher(
                 reason = "تعذر الوصول للرابط (${e.localizedMessage ?: "خطأ في الاتصال"}). يمكنك لصق نص الخبر أو التعليقات مباشرةً."
             )
         }
+    }
+
+    private fun fetchYouTubeTranscript(videoId: String): String {
+        return try {
+            val watchUrl = "https://www.youtube.com/watch?v=$videoId"
+            val request = Request.Builder()
+                .url(watchUrl)
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36")
+                .header("Accept-Language", "ar,en;q=0.9")
+                .header("Cookie", "CONSENT=YES+cb.20210328-17-p0.en+FX+667")
+                .build()
+            val html = client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return ""
+                readLimitedUtf8(response, 900_000L)
+            }
+            val matcher = Pattern.compile("\\\"captionTracks\\\"\\s*:\\s*(\\[.*?\\])", Pattern.DOTALL).matcher(html)
+            if (!matcher.find()) return ""
+            val tracks = JSONArray(matcher.group(1).orEmpty())
+            if (tracks.length() == 0) return ""
+            val candidates = (0 until tracks.length()).mapNotNull { tracks.optJSONObject(it) }
+            val selected = candidates.firstOrNull { it.optString("languageCode").equals("ar", true) }
+                ?: candidates.firstOrNull { it.optString("languageCode").startsWith("en", true) }
+                ?: candidates.firstOrNull()
+                ?: return ""
+            val baseUrl = selected.optString("baseUrl").takeIf { it.startsWith("https://") } ?: return ""
+            val captionRequest = Request.Builder()
+                .url(baseUrl)
+                .header("Accept", "text/xml,application/xml,*/*")
+                .build()
+            client.newCall(captionRequest).execute().use { response ->
+                if (!response.isSuccessful) return ""
+                parseCaptionXml(readLimitedUtf8(response, 900_000L))
+            }
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    internal fun parseCaptionXml(xml: String): String {
+        if (xml.isBlank()) return ""
+        val textPattern = Pattern.compile("<(?:text|p)\\b[^>]*>(.*?)</(?:text|p)>", Pattern.CASE_INSENSITIVE or Pattern.DOTALL)
+        val matcher = textPattern.matcher(xml)
+        val parts = mutableListOf<String>()
+        while (matcher.find() && parts.size < 500) {
+            val line = decodeEntities(matcher.group(1).orEmpty())
+                .replace(Regex("<[^>]+>"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            if (line.isNotBlank()) parts.add(line)
+        }
+        return parts.joinToString(" ").take(12_000)
     }
 
     private fun readLimitedUtf8(response: okhttp3.Response, maxBytes: Long): String {
