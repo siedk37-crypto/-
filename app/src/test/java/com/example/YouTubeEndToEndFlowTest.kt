@@ -36,7 +36,7 @@ import org.robolectric.annotation.Config
  * simulated app close & reopen -> full report restoration check.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [35])
 class YouTubeEndToEndFlowTest {
 
     private fun buildSimulatedYouTubeClient(): OkHttpClient = OkHttpClient.Builder()
