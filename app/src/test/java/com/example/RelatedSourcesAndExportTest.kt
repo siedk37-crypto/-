@@ -259,4 +259,68 @@ class RelatedSourcesAndExportTest {
         assertEquals(17, report.evidenceBreakdown().commentsCount)
     }
 
+    @Test
+    fun aiService_buildsSeparateOriginalContentAnalysisAndExportsIt() = runBlocking {
+        var capturedPrompt = ""
+        val fakeJson = """
+            {
+              "summary": "ملخص تفاعل الجمهور",
+              "contentSummary": "المادة تشرح أسباب ارتفاع تكلفة الشحن وتعرض حلولاً عملية.",
+              "contentTopics": ["أسباب ارتفاع التكلفة", "الحلول المقترحة"],
+              "contentKeyPoints": ["تكلفة الطاقة تؤثر في السعر", "تحسين الكفاءة يقلل التكلفة"],
+              "contentBasis": "تمت قراءة نص المقال المتاح؛ لم يُستخدم تفريغ فيديو.",
+              "sentimentPositive": 30,
+              "sentimentNeutral": 40,
+              "sentimentNegative": 30,
+              "confidenceScore": 72,
+              "sampleCountLabel": "نص مقال + تعليقان",
+              "intents": [],
+              "proArguments": [],
+              "conArguments": [],
+              "unansweredQuestions": [],
+              "unexpectedInsights": [],
+              "expandedKeywords": [],
+              "countryComparisons": [],
+              "dialectAndSarcasmNote": "",
+              "contentVsCommentsSummary": "الجمهور ركز على السعر أكثر من الحلول.",
+              "emotions": [],
+              "timestampInsights": [],
+              "limitations": "العينة محدودة.",
+              "sourceNotes": "نص مقال وتعليقات مدخلة."
+            }
+        """.trimIndent()
+        val aiService = MarsedAiService(
+            appCheckVerifier = {
+                AppCheckTokenResult.Success(
+                    provider = AppCheckProviderType.DEBUG,
+                    isDebugBuild = true,
+                    expireTimeMillis = System.currentTimeMillis() + 3_600_000L,
+                    hasPersistedDebugSecret = true,
+                )
+            },
+            reportGeneratorOverride = { prompt ->
+                capturedPrompt = prompt
+                fakeJson
+            },
+        )
+        val report = aiService.analyzeOpinion(
+            query = "تكلفة الشحن",
+            queryMode = QueryMode.URL,
+            countries = listOf("مصر"),
+            userComments = "السعر مرتفع جداً",
+            fetchedUrlTitle = "شرح تكلفة الشحن",
+            fetchedUrlExcerpt = "نص المقال يشرح أسباب ارتفاع تكلفة الشحن ويعرض حلولاً عملية.",
+            sourceUrl = "https://example.com/article",
+        )
+
+        assertTrue(capturedPrompt.contains("contentSummary"))
+        assertTrue(capturedPrompt.contains("لا تعتبر عنوان الفيديو دليلاً كافياً"))
+        assertEquals("المادة تشرح أسباب ارتفاع تكلفة الشحن وتعرض حلولاً عملية.", report.contentSummary)
+        assertEquals(2, report.contentTopics.size)
+        assertEquals(2, report.contentKeyPoints.size)
+        assertTrue(report.toShareableText().contains("أولاً: تحليل المادة الأصلية"))
+        assertTrue(ReportExporter.buildCsvContent(report).contains("content_summary"))
+        assertTrue(ReportExporter.buildPdfBlocks(report).any { it.text == "أولاً: تحليل المادة الأصلية" })
+    }
+
 }
