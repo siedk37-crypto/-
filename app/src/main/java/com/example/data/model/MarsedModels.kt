@@ -262,7 +262,7 @@ data class MarsedReport(
         appendLine("تقرير MARSED لتحليل الرأي العام ونوايا الجمهور")
         appendLine("الموضوع: $query")
         appendLine("مصدر الأدلة: ${sourceModeEnum().labelAr}")
-        appendLine("درجة الثقة: $confidenceScore% | $sampleCountLabel")
+        appendLine("تقدير النموذج للثقة (غير معاير إحصائياً): $confidenceScore% | $sampleCountLabel")
         if (commentStatsLabel.isNotBlank()) {
             appendLine("إحصاءات التعليقات: $commentStatsLabel")
         }
@@ -292,7 +292,7 @@ data class MarsedReport(
             appendLine(contentVsCommentsSummary)
         }
         appendLine()
-        appendLine("توزيع التوجهات: مؤيد $sentimentPositive% | محايد $sentimentNeutral% | معارض $sentimentNegative%")
+        appendLine("توزيع التوجهات (تقدير النموذج، وليس عدّاً مباشراً لكل تعليق): مؤيد $sentimentPositive% | محايد $sentimentNeutral% | معارض $sentimentNegative%")
         if (emotions.isNotEmpty()) {
             appendLine("توزيع المشاعر: ${emotions.joinToString(" | ") { "${it.emotion} ${it.percentage}%" }}")
         }
