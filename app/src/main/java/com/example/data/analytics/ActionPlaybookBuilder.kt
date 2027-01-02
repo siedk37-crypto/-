@@ -119,6 +119,7 @@ object ActionPlaybookBuilder {
             executiveHeadline = headline,
             items = actions,
             shareableText = shareable,
+            decision = decision,
         )
     }
 }
