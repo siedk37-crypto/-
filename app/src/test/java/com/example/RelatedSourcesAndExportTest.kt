@@ -224,4 +224,39 @@ class RelatedSourcesAndExportTest {
         assertTrue(report.toShareableText().contains("https://example.com/indep"))
         assertFalse(report.toShareableText().isBlank())
     }
+    @Test
+    fun evidenceBreakdown_neverTreatsHighlightedExamplesAsCollectedSampleCount() {
+        val report = MarsedReport(
+            fetchedCommentsCount = 0,
+            highlightComments = listOf(
+                com.example.data.model.HighlightComment(text = "مثال أول"),
+                com.example.data.model.HighlightComment(text = "مثال ثان"),
+            ),
+            relatedSources = listOf(
+                RelatedSourceItem(
+                    title = "خبر مستقل",
+                    sourceType = "news",
+                    url = "https://example.com/news",
+                )
+            ),
+        )
+
+        val breakdown = report.evidenceBreakdown()
+        assertEquals(0, breakdown.commentsCount)
+        assertEquals(1, breakdown.news.size)
+        assertEquals(1, breakdown.totalExternalCount)
+    }
+
+    @Test
+    fun evidenceBreakdown_usesOnlyExplicitFetchedCommentCount() {
+        val report = MarsedReport(
+            fetchedCommentsCount = 17,
+            highlightComments = listOf(
+                com.example.data.model.HighlightComment(text = "مثال"),
+            ),
+        )
+
+        assertEquals(17, report.evidenceBreakdown().commentsCount)
+    }
+
 }
