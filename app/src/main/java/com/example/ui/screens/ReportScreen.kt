@@ -109,6 +109,7 @@ import com.example.ui.components.SentimentArcChart
 import com.example.ui.theme.LocalMarsedColors
 
 private enum class ReportSection(val labelAr: String, val icon: ImageVector) {
+    CONTENT("المادة الأصلية", Icons.Rounded.Description),
     OVERVIEW("ملخص وتوجهات", Icons.Rounded.Psychology),
     INTENTS("نوايا الجمهور", Icons.Rounded.Lightbulb),
     ARGUMENTS("الآراء والحجج", Icons.AutoMirrored.Rounded.CompareArrows),
@@ -545,6 +546,75 @@ fun ReportScreen(
 
             // Active Section Body
             when (selectedSection) {
+                ReportSection.CONTENT -> {
+                    if (report.contentSummary.isNotBlank()) {
+                        item {
+                            SectionCard(
+                                title = "المادة الأصلية: ماذا تقول؟",
+                                icon = Icons.Rounded.Description,
+                            ) {
+                                Text(
+                                    text = report.contentSummary,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                    }
+                    if (report.contentTopics.isNotEmpty()) {
+                        item {
+                            SectionCard(
+                                title = "المحاور الرئيسية",
+                                icon = Icons.Rounded.Psychology,
+                            ) {
+                                report.contentTopics.forEachIndexed { index, topic ->
+                                    BulletCallout(text = "${index + 1}. $topic", accent = LocalMarsedColors.current.amber)
+                                }
+                            }
+                        }
+                    }
+                    if (report.contentKeyPoints.isNotEmpty()) {
+                        item {
+                            SectionCard(
+                                title = "أهم النقاط والمعلومات",
+                                icon = Icons.Rounded.Lightbulb,
+                            ) {
+                                report.contentKeyPoints.forEach { point ->
+                                    BulletCallout(text = point, accent = MaterialTheme.colorScheme.secondary)
+                                }
+                            }
+                        }
+                    }
+                    if (report.contentBasis.isNotBlank()) {
+                        item {
+                            SectionCard(
+                                title = "حدود قراءة المادة",
+                                icon = Icons.Rounded.Info,
+                            ) {
+                                Text(
+                                    text = report.contentBasis,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    if (report.contentSummary.isBlank() && report.contentTopics.isEmpty() && report.contentKeyPoints.isEmpty()) {
+                        item {
+                            SectionCard(
+                                title = "لم تتوفر مادة كافية للتحليل",
+                                icon = Icons.Rounded.WarningAmber,
+                            ) {
+                                Text(
+                                    text = report.contentBasis.ifBlank { "لم يتوفر نص أو وصف كافٍ للمادة الأصلية. لذلك لا يمكن تقديم ملخص موثوق لمحتواها." },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+
                 ReportSection.OVERVIEW -> {
                     item {
                         SectionCard(
