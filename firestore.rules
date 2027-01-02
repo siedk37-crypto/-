@@ -53,6 +53,10 @@ service cloud.firestore {
              data.sourceMode in ['USER_COMMENTS', 'URL_FETCHED', 'YOUTUBE_COMMENTS', 'EXPLORATORY_AI'] &&
              isValidStringList(data.countries, 10) &&
              data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 4000 &&
+             (!('contentSummary' in data) || (data.contentSummary is string && data.contentSummary.size() <= 4000)) &&
+             (!('contentTopics' in data) || isValidStringList(data.contentTopics, 12)) &&
+             (!('contentKeyPoints' in data) || isValidStringList(data.contentKeyPoints, 12)) &&
+             (!('contentBasis' in data) || (data.contentBasis is string && data.contentBasis.size() <= 1200)) &&
              isValidPercentage(data.sentimentPositive) &&
              isValidPercentage(data.sentimentNeutral) &&
              isValidPercentage(data.sentimentNegative) &&
@@ -100,7 +104,8 @@ service cloud.firestore {
                        ]) &&
                        incoming().keys().hasOnly([
                          'userId', 'query', 'queryMode', 'sourceUrl', 'sourceMode', 'countries',
-                         'summary', 'sentimentPositive', 'sentimentNeutral', 'sentimentNegative',
+                         'summary', 'contentSummary', 'contentTopics', 'contentKeyPoints', 'contentBasis',
+                         'sentimentPositive', 'sentimentNeutral', 'sentimentNegative',
                          'confidenceScore', 'sampleCountLabel', 'intents', 'proArguments',
                          'conArguments', 'unansweredQuestions', 'unexpectedInsights',
                          'expandedKeywords', 'countryComparisons', 'dialectAndSarcasmNote',

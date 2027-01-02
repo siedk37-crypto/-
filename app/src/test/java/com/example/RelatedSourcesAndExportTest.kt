@@ -259,4 +259,122 @@ class RelatedSourcesAndExportTest {
         assertEquals(17, report.evidenceBreakdown().commentsCount)
     }
 
+    @Test
+    fun aiService_buildsSeparateOriginalContentAnalysisAndExportsIt() = runBlocking {
+        var capturedPrompt = ""
+        val fakeJson = """
+            {
+              "summary": "ملخص تفاعل الجمهور",
+              "contentSummary": "المادة تشرح أسباب ارتفاع تكلفة الشحن وتعرض حلولاً عملية.",
+              "contentTopics": ["أسباب ارتفاع التكلفة", "الحلول المقترحة"],
+              "contentKeyPoints": ["تكلفة الطاقة تؤثر في السعر", "تحسين الكفاءة يقلل التكلفة"],
+              "contentBasis": "تمت قراءة نص المقال المتاح؛ لم يُستخدم تفريغ فيديو.",
+              "sentimentPositive": 30,
+              "sentimentNeutral": 40,
+              "sentimentNegative": 30,
+              "confidenceScore": 72,
+              "sampleCountLabel": "نص مقال + تعليقان",
+              "intents": [],
+              "proArguments": [],
+              "conArguments": [],
+              "unansweredQuestions": [],
+              "unexpectedInsights": [],
+              "expandedKeywords": [],
+              "countryComparisons": [],
+              "dialectAndSarcasmNote": "",
+              "contentVsCommentsSummary": "الجمهور ركز على السعر أكثر من الحلول.",
+              "emotions": [],
+              "timestampInsights": [],
+              "limitations": "العينة محدودة.",
+              "sourceNotes": "نص مقال وتعليقات مدخلة."
+            }
+        """.trimIndent()
+        val aiService = MarsedAiService(
+            appCheckVerifier = {
+                AppCheckTokenResult.Success(
+                    provider = AppCheckProviderType.DEBUG,
+                    isDebugBuild = true,
+                    expireTimeMillis = System.currentTimeMillis() + 3_600_000L,
+                    hasPersistedDebugSecret = true,
+                )
+            },
+            reportGeneratorOverride = { prompt ->
+                capturedPrompt = prompt
+                fakeJson
+            },
+        )
+        val report = aiService.analyzeOpinion(
+            query = "تكلفة الشحن",
+            queryMode = QueryMode.URL,
+            countries = listOf("مصر"),
+            userComments = "السعر مرتفع جداً",
+            fetchedUrlTitle = "شرح تكلفة الشحن",
+            fetchedUrlExcerpt = "نص المقال يشرح أسباب ارتفاع تكلفة الشحن ويعرض حلولاً عملية.",
+            sourceUrl = "https://example.com/article",
+        )
+
+        assertTrue(capturedPrompt.contains("contentSummary"))
+        assertTrue(capturedPrompt.contains("لا تعتبر عنوان الفيديو دليلاً كافياً"))
+        assertEquals("المادة تشرح أسباب ارتفاع تكلفة الشحن وتعرض حلولاً عملية.", report.contentSummary)
+        assertEquals(2, report.contentTopics.size)
+        assertEquals(2, report.contentKeyPoints.size)
+        assertEquals("تم جلب نص الصفحة/المقال المتاح آلياً؛ قد لا يشمل أجزاء ديناميكية أو محتوى محمياً.", report.contentBasis)
+        assertTrue(report.toShareableText().contains("أولاً: تحليل المادة الأصلية"))
+        assertTrue(ReportExporter.buildCsvContent(report).contains("content_summary"))
+        assertTrue(ReportExporter.buildPdfBlocks(report).any { it.text == "أولاً: تحليل المادة الأصلية" })
+    }
+
+    @Test
+    fun aiService_doesNotCreateOriginalContentSummaryWithoutFetchedSourceText() = runBlocking {
+        val fakeJson = """
+            {
+              "summary": "تحليل عام",
+              "contentSummary": "تفاصيل مزعومة لا تستند إلى مصدر.",
+              "contentTopics": ["محور مختلق"],
+              "contentKeyPoints": ["نقطة مختلقة"],
+              "sentimentPositive": 34,
+              "sentimentNeutral": 33,
+              "sentimentNegative": 33,
+              "confidenceScore": 50,
+              "sampleCountLabel": "استكشاف عام",
+              "intents": [],
+              "proArguments": [],
+              "conArguments": [],
+              "unansweredQuestions": [],
+              "unexpectedInsights": [],
+              "expandedKeywords": [],
+              "countryComparisons": [],
+              "dialectAndSarcasmNote": "",
+              "contentVsCommentsSummary": "",
+              "emotions": [],
+              "timestampInsights": [],
+              "limitations": "لا يوجد نص للمادة.",
+              "sourceNotes": "استكشاف عام."
+            }
+        """.trimIndent()
+        val aiService = MarsedAiService(
+            appCheckVerifier = {
+                AppCheckTokenResult.Success(
+                    provider = AppCheckProviderType.DEBUG,
+                    isDebugBuild = true,
+                    expireTimeMillis = System.currentTimeMillis() + 3_600_000L,
+                    hasPersistedDebugSecret = true,
+                )
+            },
+            reportGeneratorOverride = { fakeJson },
+        )
+        val report = aiService.analyzeOpinion(
+            query = "موضوع عام",
+            queryMode = QueryMode.URL,
+            countries = listOf("مصر"),
+            userComments = "تعليق واحد",
+            fetchedUrlTitle = "عنوان فقط",
+            fetchedUrlExcerpt = null,
+        )
+        assertTrue(report.contentSummary.isBlank())
+        assertTrue(report.contentTopics.isEmpty())
+        assertTrue(report.contentKeyPoints.isEmpty())
+        assertTrue(report.contentBasis.contains("لم يتم جلب نص"))
+    }
+
 }

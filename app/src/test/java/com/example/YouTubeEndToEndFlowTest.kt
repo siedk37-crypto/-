@@ -141,6 +141,10 @@ class YouTubeEndToEndFlowTest {
             "sourceMode" to report.sourceModeEnum().name,
             "countries" to report.countries.toList(),
             "summary" to report.summary,
+            "contentSummary" to report.contentSummary,
+            "contentTopics" to report.contentTopics.toList(),
+            "contentKeyPoints" to report.contentKeyPoints.toList(),
+            "contentBasis" to report.contentBasis,
             "sentimentPositive" to report.sentimentPositive,
             "sentimentNeutral" to report.sentimentNeutral,
             "sentimentNegative" to report.sentimentNegative,
@@ -177,6 +181,10 @@ class YouTubeEndToEndFlowTest {
             sourceMode = payload["sourceMode"] as String,
             countries = payload["countries"] as List<String>,
             summary = payload["summary"] as String,
+            contentSummary = payload["contentSummary"] as String,
+            contentTopics = payload["contentTopics"] as List<String>,
+            contentKeyPoints = payload["contentKeyPoints"] as List<String>,
+            contentBasis = payload["contentBasis"] as String,
             sentimentPositive = payload["sentimentPositive"] as Int,
             sentimentNeutral = payload["sentimentNeutral"] as Int,
             sentimentNegative = payload["sentimentNegative"] as Int,
@@ -294,6 +302,10 @@ class YouTubeEndToEndFlowTest {
                 """
                 {
                   "summary": "تحليل تعليقات YouTube الفعلية مع فصل الأخبار والمراجع.",
+                  "contentSummary": "الفيديو يختبر مدى السيارة الكهربائية وسرعة الشحن في القاهرة.",
+                  "contentTopics": ["مدى القيادة", "الشحن السريع"],
+                  "contentKeyPoints": ["اختبار عملي في القاهرة", "مقارنة كفاءة الشحن"],
+                  "contentBasis": "عنوان ووصف الفيديو وتفريغ ترجمة عامة متاح.",
                   "sentimentPositive": 50,
                   "sentimentNeutral": 30,
                   "sentimentNegative": 20,
@@ -362,6 +374,9 @@ class YouTubeEndToEndFlowTest {
         assertEquals("yt_report_001", restored.id)
         assertEquals(SourceMode.YOUTUBE_COMMENTS, restored.sourceModeEnum())
         assertEquals("https://www.youtube.com/watch?v=fNcqwgIhTHs", restored.sourceUrl)
+        assertEquals("الفيديو يختبر مدى السيارة الكهربائية وسرعة الشحن في القاهرة.", restored.contentSummary)
+        assertEquals(listOf("مدى القيادة", "الشحن السريع"), restored.contentTopics)
+        assertEquals(2, restored.contentKeyPoints.size)
         assertEquals(2, restored.fetchedCommentsCount)
         assertEquals(2, restored.filteredSpamCount)
         assertEquals(listOf("مصر", "السعودية"), restored.countries)
@@ -375,4 +390,14 @@ class YouTubeEndToEndFlowTest {
         assertEquals(2, restored.chatMessages.size)
         assertTrue(restored.pinned)
     }
+    @Test
+    fun parseCaptionXml_extractsReadableTranscriptAndDecodesEntities() {
+        val xml = """<?xml version="1.0"?><transcript>
+            <text start="0" dur="2">أهلاً بكم في التجربة</text>
+            <text start="2" dur="3">نقارن بين المدى &amp; تكلفة الشحن</text>
+        </transcript>"""
+        val parsed = UrlContentFetcher(youtubeApiKey = "").parseCaptionXml(xml)
+        assertEquals("أهلاً بكم في التجربة نقارن بين المدى & تكلفة الشحن", parsed)
+    }
+
 }

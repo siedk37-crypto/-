@@ -53,6 +53,10 @@ object ReportExporter {
         }
 
         row("report", report.query, report.sourceModeEnum().labelAr, "${report.confidenceScore}%", report.summary, report.sampleCountLabel, report.sourceUrl.orEmpty())
+        if (report.contentBasis.isNotBlank()) row("content_basis", "أساس قراءة المادة", "", "", report.contentBasis)
+        if (report.contentSummary.isNotBlank()) row("content_summary", "ملخص المادة الأصلية", "", "", report.contentSummary)
+        report.contentTopics.forEach { row("content_topic", "محور رئيسي", "", "", it) }
+        report.contentKeyPoints.forEach { row("content_key_point", "نقطة أساسية", "", "", it) }
         row("sentiment", "مؤيد / إيجابي", "", "${report.sentimentPositive}%")
         row("sentiment", "محايد / متوازن", "", "${report.sentimentNeutral}%")
         row("sentiment", "معارض / ناقد", "", "${report.sentimentNegative}%")
@@ -163,6 +167,20 @@ object ReportExporter {
 
         add(PdfBlock("الملخص التنفيذي", PdfTextStyle.HEADING, 3f))
         add(PdfBlock(report.summary, PdfTextStyle.BODY, 10f))
+
+        if (report.contentBasis.isNotBlank() || report.contentSummary.isNotBlank() || report.contentTopics.isNotEmpty() || report.contentKeyPoints.isNotEmpty()) {
+            add(PdfBlock("أولاً: تحليل المادة الأصلية", PdfTextStyle.HEADING, 3f))
+            if (report.contentBasis.isNotBlank()) add(PdfBlock("أساس القراءة: ${report.contentBasis}", PdfTextStyle.MUTED, 5f))
+            if (report.contentSummary.isNotBlank()) add(PdfBlock(report.contentSummary, PdfTextStyle.BODY, 6f))
+            if (report.contentTopics.isNotEmpty()) {
+                add(PdfBlock("المحاور الرئيسية", PdfTextStyle.HEADING, 3f))
+                report.contentTopics.forEach { add(PdfBlock("• $it", PdfTextStyle.BODY, 3f)) }
+            }
+            if (report.contentKeyPoints.isNotEmpty()) {
+                add(PdfBlock("أهم النقاط", PdfTextStyle.HEADING, 3f))
+                report.contentKeyPoints.forEach { add(PdfBlock("• $it", PdfTextStyle.BODY, 3f)) }
+            }
+        }
 
         if (report.contentVsCommentsSummary.isNotBlank()) {
             add(PdfBlock("مضمون المحتوى مقابل تعليقات الجمهور", PdfTextStyle.HEADING, 3f))

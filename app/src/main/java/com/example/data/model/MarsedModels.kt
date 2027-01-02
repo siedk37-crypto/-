@@ -210,6 +210,10 @@ data class MarsedReport(
     val sourceMode: String = SourceMode.EXPLORATORY_AI.name,
     val countries: List<String> = emptyList(),
     val summary: String = "",
+    val contentSummary: String = "",
+    val contentTopics: List<String> = emptyList(),
+    val contentKeyPoints: List<String> = emptyList(),
+    val contentBasis: String = "",
     val sentimentPositive: Int = 34,
     val sentimentNeutral: Int = 33,
     val sentimentNegative: Int = 33,
@@ -265,6 +269,23 @@ data class MarsedReport(
         appendLine()
         appendLine("الملخص التنفيذي:")
         appendLine(summary)
+        if (contentBasis.isNotBlank() || contentSummary.isNotBlank() || contentTopics.isNotEmpty() || contentKeyPoints.isNotEmpty()) {
+            appendLine()
+            appendLine("أولاً: تحليل المادة الأصلية")
+            if (contentBasis.isNotBlank()) appendLine("أساس قراءة المادة: $contentBasis")
+            if (contentSummary.isNotBlank()) {
+                appendLine("ملخص المادة:")
+                appendLine(contentSummary)
+            }
+            if (contentTopics.isNotEmpty()) {
+                appendLine("المحاور الرئيسية:")
+                contentTopics.forEach { appendLine("- $it") }
+            }
+            if (contentKeyPoints.isNotEmpty()) {
+                appendLine("أهم النقاط:")
+                contentKeyPoints.forEach { appendLine("- $it") }
+            }
+        }
         if (contentVsCommentsSummary.isNotBlank()) {
             appendLine()
             appendLine("مضمون المحتوى مقابل تعليقات الجمهور:")

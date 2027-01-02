@@ -64,6 +64,10 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
 private val marsedReportSchema = Schema.obj(
     properties = mapOf(
         "summary" to Schema.string(description = "ملخص تنفيذي واضح ومحايد باللغة العربية للنقاش العام وما يعنيه"),
+        "contentSummary" to Schema.string(description = "ملخص مستقل للمادة الأصلية نفسها: ماذا يعرض الفيديو أو يقول المقال، اعتماداً حصراً على النص أو الوصف المجلوب. إذا كانت البيانات مجرد عنوان أو وصف قصير فصرّح أن الملخص محدود ولا تستنتج تفاصيل غير موجودة."),
+        "contentTopics" to Schema.array(items = Schema.string(description = "محور محدد ورد في المادة الأصلية فعلاً"), description = "المحاور الرئيسية للمادة الأصلية بالترتيب، لا محاور التعليقات"),
+        "contentKeyPoints" to Schema.array(items = Schema.string(description = "نقطة أو معلومة أساسية مذكورة في المادة الأصلية"), description = "أهم النقاط والمعلومات التي تناولتها المادة الأصلية، دون اختلاق"),
+        "contentBasis" to Schema.string(description = "ما الذي أتيح فعلياً لقراءة المادة: نص المقال، وصف الفيديو، تفريغ/نص الفيديو، عنوان فقط، أو غير ذلك. اذكر بوضوح إذا لم يتوفر تفريغ الفيديو."),
         "sentimentPositive" to Schema.integer(description = "نسبة التوجه المؤيد/الإيجابي التقديرية من 0 إلى 100"),
         "sentimentNeutral" to Schema.integer(description = "نسبة التوجه المحايد/المتوازن التقديرية من 0 إلى 100"),
         "sentimentNegative" to Schema.integer(description = "نسبة التوجه المعارض/السلبي التقديرية من 0 إلى 100"),
@@ -346,11 +350,17 @@ class MarsedAiService(
             }
             appendLine("الدول المطلوب مقارنتها: ${if (countries.isEmpty()) "مصر، السعودية" else countries.joinToString("، ")}")
             appendLine("أساس الأدلة المتاح: ${effectiveSourceMode.labelAr}")
+            appendLine("مطلوب فصل تحليلي إلزامي بين المادة الأصلية ورد فعل الجمهور:")
+            appendLine("1) contentSummary و contentTopics و contentKeyPoints تصف المادة الأصلية وحدها، ولا تصف التعليقات.")
+            appendLine("2) استخرج المحاور والنقاط من النص/الوصف المجلوب فعلياً فقط. لا تعتبر عنوان الفيديو دليلاً كافياً على تفاصيله.")
+            appendLine("3) إذا كان مصدر YouTube يحتوي عنواناً ووصفاً فقط دون تفريغ/Transcript، قل صراحة في contentBasis إن التفريغ غير متاح، واجعل الملخص محدوداً بالوصف ولا تخترع تسلسلاً أو مشاهد أو حججاً.")
+            appendLine("4) إذا كان نص مقال كاملاً أو نص صفحة متاحاً، لخّص أفكاره الرئيسية ونقاطه كما وردت.")
+            appendLine("5) حلل التعليقات في قسم مستقل بعد فهم المادة، ثم قارن بينهما. لا تنسب رأياً إلى صاحب المادة ما لم يرد في النص الأصلي.")
             if (!fetchedUrlTitle.isNullOrBlank() && !fetchedUrlExcerpt.isNullOrBlank()) {
                 appendLine()
                 appendLine("--- محتوى الرابط المجلوب ---")
                 appendLine("العنوان: $fetchedUrlTitle")
-                appendLine(fetchedUrlExcerpt.take(3500))
+                appendLine(fetchedUrlExcerpt.take(8000))
                 appendLine("مهم جداً: ركّز تحليلك على موضوع المحتوى الأصلي الموضح في العنوان والوصف واسم القناة أعلاه فقط. لا تحلل منصة الاستضافة (مثل يوتيوب أو المتصفحات أو الأكواد المصدرية) إلا إذا كان المحتوى نفسه يتحدث عنها.")
                 appendLine("فرّق بوضوح بين مضمون الرابط الأصلي وبين النقاشات العامة أو تعليقات الجمهور الفعلية حوله في حقل contentVsCommentsSummary.")
             } else if (!urlFetchNotice.isNullOrBlank()) {
@@ -427,6 +437,7 @@ class MarsedAiService(
             sourceMode = effectiveSourceMode,
             countries = countries.ifEmpty { listOf("مصر", "السعودية") },
             urlFetchNotice = urlFetchNotice,
+            fetchedUrlExcerpt = fetchedUrlExcerpt,
             commentsBundle = combinedBundle,
             relatedSources = relatedSources.take(12),
         )
@@ -521,6 +532,7 @@ class MarsedAiService(
         sourceMode: SourceMode,
         countries: List<String>,
         urlFetchNotice: String?,
+        fetchedUrlExcerpt: String? = null,
         commentsBundle: ProcessedCommentsBundle? = null,
         relatedSources: List<RelatedSourceItem> = emptyList(),
     ): MarsedReport {
@@ -603,6 +615,15 @@ class MarsedAiService(
             sourceMode = sourceMode.name,
             countries = countries.take(10),
             summary = json.optString("summary").ifBlank { "لم يتوفر ملخص نصي كافٍ." }.take(4000),
+            contentSummary = if (fetchedUrlExcerpt.isNullOrBlank()) "" else json.optString("contentSummary").take(4000),
+            contentTopics = if (fetchedUrlExcerpt.isNullOrBlank()) emptyList() else json.optJSONArray("contentTopics").toStringList(12, 240),
+            contentKeyPoints = if (fetchedUrlExcerpt.isNullOrBlank()) emptyList() else json.optJSONArray("contentKeyPoints").toStringList(12, 400),
+            contentBasis = when {
+                fetchedUrlExcerpt.isNullOrBlank() -> "لم يتم جلب نص أو وصف موثوق للمادة الأصلية؛ لم يُنشأ ملخص للمحتوى."
+                "تفريغ الكلام/الترجمة المتاحة للفيديو" in fetchedUrlExcerpt -> "تم جلب بيانات الفيديو مع مسار ترجمة/تفريغ عام قابل للقراءة."
+                "حالة التفريغ: لم يتوفر" in fetchedUrlExcerpt -> "تم جلب العنوان والوصف المتاحين فقط؛ لم يتوفر تفريغ فيديو عام قابل للقراءة."
+                else -> "تم جلب نص الصفحة/المقال المتاح آلياً؛ قد لا يشمل أجزاء ديناميكية أو محتوى محمياً."
+            },
             sentimentPositive = normPos,
             sentimentNeutral = normNeu,
             sentimentNegative = normNeg,
