@@ -25,6 +25,26 @@ import org.robolectric.annotation.Config
 class RelatedSourcesAndExportTest {
 
     @Test
+    fun filterRelevantSources_dropsLexicalFalsePositivesForGenericArabicTitles() {
+        val fetcher = RelatedSourcesFetcher()
+        val unrelated = listOf(
+            RelatedSourceItem(title = "خانية القبيلة الذهبية", sourceType = "encyclopedia"),
+            RelatedSourceItem(title = "حد الرجم في الإسلام", sourceType = "encyclopedia"),
+        )
+
+        assertTrue(fetcher.filterRelevantSources("حد عنده الجواب", unrelated).isEmpty())
+
+        val relevant = listOf(
+            RelatedSourceItem(title = "سلوك الخيول وعلاقتها بالإنسان", sourceType = "encyclopedia"),
+            RelatedSourceItem(title = "تاريخ المدن القديمة", sourceType = "encyclopedia"),
+        )
+        assertEquals(
+            listOf("سلوك الخيول وعلاقتها بالإنسان"),
+            fetcher.filterRelevantSources("سلوك الخيول", relevant).map { it.title },
+        )
+    }
+
+    @Test
     fun localeForCountry_mapsSupportedMarketsAndNeverFallsBackToUs() {
         val fetcher = RelatedSourcesFetcher()
         assertEquals("EG:ar", fetcher.localeForCountry("مصر")?.ceid)
