@@ -75,6 +75,7 @@ import com.example.data.analytics.ArchiveSortMode
 import com.example.data.analytics.ReportComparator
 import com.example.data.analytics.ReportComparisonResult
 import com.example.data.model.MarsedReport
+import com.example.data.local.LocalReportStore
 import com.example.data.repository.MarsedReportRepository
 import com.example.monitor.TopicMonitorScheduler
 import com.example.ui.ArchiveUiState
@@ -91,6 +92,8 @@ import com.google.firebase.auth.FirebaseUser
 fun ArchiveScreen(
     currentUser: FirebaseUser?,
     repository: MarsedReportRepository,
+    localReportStore: LocalReportStore,
+    onOpenLocalReport: (LocalReportStore.StoredReport) -> Unit,
     onAuthSuccess: () -> Unit,
     onAuthMessage: (String) -> Unit,
     onOpenReport: (MarsedReport) -> Unit,
@@ -100,7 +103,9 @@ fun ArchiveScreen(
     modifier: Modifier = Modifier,
 ) {
     if (currentUser == null) {
-        ArchiveSignInPrompt(
+        LocalArchiveScreen(
+            localReportStore = localReportStore,
+            onOpenReport = onOpenLocalReport,
             onAuthSuccess = onAuthSuccess,
             onAuthError = onAuthMessage,
             modifier = modifier,
