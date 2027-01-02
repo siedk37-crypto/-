@@ -190,7 +190,7 @@ fun DiscoverScreen(
                                     .testTag("url_input"),
                             )
                             Text(
-                                text = "يقرأ Marsed نص الرابط إن كان متاحاً، ويفصل بين مضمون الخبر ونقاش الجمهور المتوقع حوله.",
+                                text = "تحليل مستهدف: يقرأ محتوى الرابط إن كان متاحاً، ثم يجلب سياقاً مستقلاً من الأخبار والنقاشات والمراجع ذات الصلة عند توفرها. لا يعني ذلك جمع تعليقات الرابط تلقائياً.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -200,6 +200,11 @@ fun DiscoverScreen(
                             } else {
                                 R.string.input_topic_hint
                             }
+                            Text(
+                                text = "بحث استكشافي: يبحث عن سياق ونقاشات ومصادر مفتوحة مرتبطة بالموضوع، مع مراعاة الدول المحددة. النتائج الخارجية ليست بديلاً عن عينة تعليقات مباشرة.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                             OutlinedTextField(
                                 value = state.queryInput,
                                 onValueChange = onQueryChange,
