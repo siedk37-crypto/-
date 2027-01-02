@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.AppCheckInitState
 import com.example.core.AppCheckManager
+import com.example.core.AppCheckVerificationException
+import com.example.core.isAppCheckRelatedError
 import com.example.data.ai.MarsedAiService
 import com.example.data.model.MarsedCatalog
 import com.example.data.model.MarsedReport
@@ -39,7 +41,10 @@ sealed interface AnalysisState {
     data object Idle : AnalysisState
     data object FetchingUrl : AnalysisState
     data object Analyzing : AnalysisState
-    data class Error(val message: String) : AnalysisState
+    data class Error(
+        val message: String,
+        val isAppCheckError: Boolean = false,
+    ) : AnalysisState
 }
 
 sealed interface ArchiveUiState {
@@ -170,7 +175,12 @@ class MarsedViewModel(
                 )
                 _uiState.update { current ->
                     if (current.analysisState is AnalysisState.Idle || current.analysisState is AnalysisState.Error) {
-                        current.copy(analysisState = AnalysisState.Error(message))
+                        current.copy(
+                            analysisState = AnalysisState.Error(
+                                message = message,
+                                isAppCheckError = true,
+                            )
+                        )
                     } else {
                         current
                     }
@@ -261,10 +271,12 @@ class MarsedViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Opinion analysis failed", e)
+                val appCheckErr = e is AppCheckVerificationException || isAppCheckRelatedError(e)
                 _uiState.update {
                     it.copy(
                         analysisState = AnalysisState.Error(
-                            e.localizedMessage ?: "تعذّر إتمام التحليل حالياً. يرجى المحاولة مرة أخرى."
+                            message = e.localizedMessage ?: "تعذّر إتمام التحليل حالياً. يرجى المحاولة مرة أخرى.",
+                            isAppCheckError = appCheckErr,
                         )
                     )
                 }

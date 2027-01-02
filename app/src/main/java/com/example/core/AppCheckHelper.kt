@@ -277,7 +277,7 @@ object AppCheckManager {
                 val secretStatus = if (hasPersistedDebugSecret) {
                     "يوجد رمز تجريبي محفوظ محلياً على الجهاز، لكنه رُفض من خادم Firebase أو لا يطابق الرمز المعتمد لهذه النسخة."
                 } else {
-                    "لا يوجد رمز تجريبي محفوظ محلياً في التطبيق بعد."
+                    "لم يتم تمرير رمز تجريبي إلى التطبيق قبل تهيئة DebugAppCheckProviderFactory، فتم رفض الطلب (403)."
                 }
                 "فشل التحقق من رمز Firebase App Check في نسخة Debug ($providerLabel). $secretStatus السبب: $sanitized"
             }
@@ -444,4 +444,69 @@ fun isAppCheckRelatedError(error: Throwable): Boolean {
             val msg = cause.message.orEmpty().lowercase()
             "app check" in msg || "appcheck" in msg || "attestation" in msg
         }
+}
+
+internal fun saveDebugAppCheckTokenInternal(
+    context: Context,
+    rawToken: String,
+    isDebugBuild: Boolean,
+    persistenceKeyProvider: () -> String,
+): Result<Unit> {
+    if (!isDebugBuild) {
+        return Result.failure(
+            IllegalStateException("لا يُسمح بحفظ رمز App Check التجريبي في نسخة Release.")
+        )
+    }
+    val cleaned = rawToken.trim()
+    if (cleaned.isEmpty()) {
+        return Result.failure(
+            IllegalArgumentException("يرجى إدخال رمز Debug App Check أولاً.")
+        )
+    }
+    if (cleaned.any { it.isWhitespace() }) {
+        return Result.failure(
+            IllegalArgumentException("يجب ألا يحتوي الرمز على مسافات أو أسطر إضافية.")
+        )
+    }
+    return try {
+        val persistenceKey = persistenceKeyProvider()
+        val prefs = context.getSharedPreferences(
+            "$DEBUG_STORE_PREFIX$persistenceKey",
+            Context.MODE_PRIVATE,
+        )
+        // CRITICAL: Synchronous commit() guarantees persistence before restarting process.
+        val committed = prefs.edit().putString(DEBUG_SECRET_KEY, cleaned).commit()
+        if (!committed) {
+            Result.failure(IllegalStateException("تعذر حفظ الرمز محلياً على الجهاز."))
+        } else {
+            Log.d(TAG, "Debug App Check secret saved locally via debug-only input (value redacted).")
+            Result.success(Unit)
+        }
+    } catch (e: Exception) {
+        Log.e(TAG, "Failed to persist debug App Check secret: ${sanitizeDiagnosticMessage(e.message)}", e)
+        Result.failure(
+            IllegalStateException("تعذر حفظ الرمز محلياً: ${sanitizeDiagnosticMessage(e.message)}")
+        )
+    }
+}
+
+fun saveDebugAppCheckToken(context: Context, rawToken: String): Result<Unit> {
+    return saveDebugAppCheckTokenInternal(
+        context = context,
+        rawToken = rawToken,
+        isDebugBuild = BuildConfig.DEBUG,
+        persistenceKeyProvider = {
+            if (FirebaseApp.getApps(context).isEmpty()) {
+                FirebaseApp.initializeApp(context)
+            }
+            FirebaseApp.getInstance().persistenceKey
+        },
+    )
+}
+
+fun restartAppForAppCheck(context: Context) {
+    val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
+    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+    context.startActivity(launchIntent)
+    android.os.Process.killProcess(android.os.Process.myPid())
 }

@@ -15,6 +15,7 @@ import com.example.core.PENDING_RECAPTCHA_PLACEHOLDER
 import com.example.core.isAppCheckRelatedError
 import com.example.core.resolveProviderDecision
 import com.example.core.sanitizeDiagnosticMessage
+import com.example.core.saveDebugAppCheckTokenInternal
 import com.example.core.verifyAppCheckToken
 import com.example.data.ai.MarsedAiService
 import com.example.data.model.MarsedReport
@@ -398,6 +399,50 @@ class AppCheckAndAiFlowTest {
 
         val state = viewModel.uiState.value.analysisState
         assertTrue(state is AnalysisState.Error)
-        assertTrue((state as AnalysisState.Error).message.contains("provider_install"))
+        assertTrue((state as AnalysisState.Error).isAppCheckError)
+        assertTrue(state.message.contains("provider_install"))
+    }
+
+    @Test
+    fun `saveDebugAppCheckTokenInternal saves synchronously in debug and rejects invalid inputs`() {
+        val secret = "99999999-8888-7777-6666-555555555555"
+
+        assertTrue(
+            saveDebugAppCheckTokenInternal(
+                context = context,
+                rawToken = "   ",
+                isDebugBuild = true,
+                persistenceKeyProvider = { "test_persistence_key" },
+            ).isFailure
+        )
+        assertTrue(
+            saveDebugAppCheckTokenInternal(
+                context = context,
+                rawToken = "bad token with space",
+                isDebugBuild = true,
+                persistenceKeyProvider = { "test_persistence_key" },
+            ).isFailure
+        )
+        assertTrue(
+            saveDebugAppCheckTokenInternal(
+                context = context,
+                rawToken = secret,
+                isDebugBuild = false,
+                persistenceKeyProvider = { "test_persistence_key" },
+            ).isFailure
+        )
+
+        val ok = saveDebugAppCheckTokenInternal(
+            context = context,
+            rawToken = "  $secret  ",
+            isDebugBuild = true,
+            persistenceKeyProvider = { "test_persistence_key" },
+        )
+        assertTrue(ok.isSuccess)
+        val stored = context.getSharedPreferences(
+            "${DEBUG_STORE_PREFIX}test_persistence_key",
+            Context.MODE_PRIVATE,
+        ).getString(DEBUG_SECRET_KEY, null)
+        assertEquals(secret, stored)
     }
 }

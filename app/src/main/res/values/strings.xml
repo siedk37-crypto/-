@@ -64,4 +64,10 @@
     <string name="cd_back">رجوع</string>
     <string name="cd_cancel">إلغاء</string>
     <string name="cd_confirm">تأكيد</string>
+
+    <string name="debug_token_action">إدخال الرمز التجريبي المسجّل</string>
+    <string name="debug_token_dialog_title">إعداد رمز App Check (Debug)</string>
+    <string name="debug_token_dialog_desc">أدخل رمز Debug App Check المسجّل مسبقاً في Firebase Console لحفظه محلياً على هذا الهاتف وإعادة تشغيل التطبيق. لن يُعرض الرمز أو يُسجَّل بعد الحفظ.</string>
+    <string name="debug_token_input_label">الرمز التجريبي (مخفي)</string>
+    <string name="debug_token_save_restart">حفظ وإعادة التشغيل</string>
 </resources>

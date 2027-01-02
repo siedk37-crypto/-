@@ -57,6 +57,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.model.MarsedCatalog
 import com.example.data.model.QueryMode
@@ -78,10 +85,13 @@ fun DiscoverScreen(
     onApplyQuickPrompt: (MarsedCatalog.QuickPrompt) -> Unit,
     onAnalyzeClick: () -> Unit,
     onDismissError: () -> Unit,
+    onSaveDebugToken: ((String) -> Result<Unit>)? = null,
+    onRestartApp: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val isBusy = state.analysisState is AnalysisState.FetchingUrl || state.analysisState is AnalysisState.Analyzing
     val semantic = LocalMarsedColors.current
+    var showDebugTokenDialog by remember { mutableStateOf(false) }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -335,19 +345,42 @@ fun DiscoverScreen(
                                 shape = MaterialTheme.shapes.small,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Row(
+                                Column(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Text(
-                                        text = state.analysisState.message,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = semantic.onDissentContainer,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    TextButton(onClick = onDismissError) {
-                                        Text("حسناً", color = semantic.onDissentContainer)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = state.analysisState.message,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = semantic.onDissentContainer,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        TextButton(onClick = onDismissError) {
+                                            Text("حسناً", color = semantic.onDissentContainer)
+                                        }
+                                    }
+                                    if (
+                                        BuildConfig.DEBUG &&
+                                        state.analysisState.isAppCheckError &&
+                                        onSaveDebugToken != null
+                                    ) {
+                                        TextButton(
+                                            onClick = { showDebugTokenDialog = true },
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("configure_debug_token_button"),
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.debug_token_action),
+                                                color = semantic.onDissentContainer,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -536,6 +569,75 @@ fun DiscoverScreen(
 
             item { Spacer(modifier = Modifier.height(12.dp)) }
         }
+    }
+
+    if (BuildConfig.DEBUG && showDebugTokenDialog && onSaveDebugToken != null) {
+        var tokenInput by remember { mutableStateOf("") }
+        var inputError by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = {
+                tokenInput = ""
+                inputError = null
+                showDebugTokenDialog = false
+            },
+            title = { Text(stringResource(R.string.debug_token_dialog_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = stringResource(R.string.debug_token_dialog_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        value = tokenInput,
+                        onValueChange = {
+                            tokenInput = it
+                            inputError = null
+                        },
+                        label = { Text(stringResource(R.string.debug_token_input_label)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        isError = inputError != null,
+                        supportingText = inputError?.let { msg -> { Text(msg) } },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("debug_token_input"),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val saveResult = onSaveDebugToken(tokenInput)
+                        saveResult.fold(
+                            onSuccess = {
+                                tokenInput = ""
+                                inputError = null
+                                showDebugTokenDialog = false
+                                onRestartApp?.invoke()
+                            },
+                            onFailure = { err ->
+                                inputError = err.message ?: "تعذر حفظ الرمز محلياً."
+                            },
+                        )
+                    },
+                    modifier = Modifier.testTag("save_debug_token_button"),
+                ) {
+                    Text(stringResource(R.string.debug_token_save_restart))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        tokenInput = ""
+                        inputError = null
+                        showDebugTokenDialog = false
+                    },
+                ) {
+                    Text(stringResource(R.string.cd_cancel))
+                }
+            },
+        )
     }
 }
 

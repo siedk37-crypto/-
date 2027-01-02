@@ -64,6 +64,8 @@ import com.example.R
 import com.example.core.AppCheckInitState
 import com.example.core.attemptAutoSignIn
 import com.example.core.configureAppCheck
+import com.example.core.restartAppForAppCheck
+import com.example.core.saveDebugAppCheckToken
 import com.example.data.repository.MarsedReportRepository
 import com.example.ui.MarsedTab
 import com.example.ui.MarsedUiState
@@ -335,6 +337,8 @@ private fun MarsedAppShell(
                             onApplyQuickPrompt = viewModel::applyQuickPrompt,
                             onAnalyzeClick = viewModel::runAnalysis,
                             onDismissError = viewModel::clearAnalysisError,
+                            onSaveDebugToken = { raw -> saveDebugAppCheckToken(context, raw) },
+                            onRestartApp = { restartAppForAppCheck(context) },
                         )
 
                         MarsedTab.REPORT -> ReportScreen(
