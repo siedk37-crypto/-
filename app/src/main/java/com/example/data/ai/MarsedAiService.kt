@@ -525,6 +525,22 @@ class MarsedAiService(
         }
     }
 
+    private fun hasSubstantiveOriginalContent(excerpt: String?): Boolean {
+        if (excerpt.isNullOrBlank()) return false
+        // A YouTube title, channel name, view counts, and a "no transcript" notice
+        // are metadata, not enough evidence to summarize the video itself.
+        if ("المنصة: YouTube" in excerpt) {
+            if ("تفريغ الكلام/الترجمة المتاحة للفيديو" in excerpt) return true
+            val description = excerpt.substringAfter("وصف الفيديو:", "")
+                .substringBefore("حالة التفريغ:")
+                .trim()
+            return description.isNotBlank()
+        }
+        // For ordinary article/page URLs, UrlContentFetcher only returns Success
+        // after extracting a substantive body or description.
+        return true
+    }
+
     private fun parseReportJson(
         jsonString: String,
         query: String,
@@ -538,6 +554,7 @@ class MarsedAiService(
         relatedSources: List<RelatedSourceItem> = emptyList(),
     ): MarsedReport {
         val json = JSONObject(jsonString)
+        val hasOriginalContent = hasSubstantiveOriginalContent(fetchedUrlExcerpt)
 
         val pos = json.optInt("sentimentPositive", 34).coerceIn(0, 100)
         val neu = json.optInt("sentimentNeutral", 33).coerceIn(0, 100)
@@ -627,9 +644,9 @@ class MarsedAiService(
             sourceMode = sourceMode.name,
             countries = countries.take(10),
             summary = json.optString("summary").ifBlank { "لم يتوفر ملخص نصي كافٍ." }.take(4000),
-            contentSummary = if (fetchedUrlExcerpt.isNullOrBlank()) "" else json.optString("contentSummary").take(4000),
-            contentTopics = if (fetchedUrlExcerpt.isNullOrBlank()) emptyList() else json.optJSONArray("contentTopics").toStringList(12, 240),
-            contentKeyPoints = if (fetchedUrlExcerpt.isNullOrBlank()) emptyList() else json.optJSONArray("contentKeyPoints").toStringList(12, 400),
+            contentSummary = if (!hasOriginalContent) "" else json.optString("contentSummary").take(4000),
+            contentTopics = if (!hasOriginalContent) emptyList() else json.optJSONArray("contentTopics").toStringList(12, 240),
+            contentKeyPoints = if (!hasOriginalContent) emptyList() else json.optJSONArray("contentKeyPoints").toStringList(12, 400),
             contentBasis = when {
                 fetchedUrlExcerpt.isNullOrBlank() -> "لم يتم جلب نص أو وصف موثوق للمادة الأصلية؛ لم يُنشأ ملخص للمحتوى."
                 "تفريغ الكلام/الترجمة المتاحة للفيديو" in fetchedUrlExcerpt -> "تم جلب بيانات الفيديو مع مسار ترجمة/تفريغ عام قابل للقراءة."
@@ -653,7 +670,7 @@ class MarsedAiService(
                 "النقاشات المنشورة على الإنترنت ليست بديلاً عن استطلاعات الرأي الممثلة إحصائياً."
             },
             sourceNotes = json.optString("sourceNotes", sourceMode.labelAr).take(2000),
-            contentVsCommentsSummary = json.optString("contentVsCommentsSummary").take(1500),
+            contentVsCommentsSummary = if (hasOriginalContent) json.optString("contentVsCommentsSummary").take(1500) else "",
             emotions = emotions,
             timestampInsights = mergedTimestamps,
             highlightComments = commentsBundle?.highlightComments.orEmpty().take(10),
