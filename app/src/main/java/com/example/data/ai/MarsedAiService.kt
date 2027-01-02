@@ -9,12 +9,19 @@ import com.example.core.isAppCheckRelatedError
 import com.example.core.verifyAppCheckToken
 import com.example.data.model.AudienceIntent
 import com.example.data.model.CountryComparison
+import com.example.data.model.EmotionBreakdown
 import com.example.data.model.IntentPriority
 import com.example.data.model.MarsedCatalog
 import com.example.data.model.MarsedReport
 import com.example.data.model.QueryMode
+import com.example.data.model.RelatedSourceItem
 import com.example.data.model.ReportChatMessage
 import com.example.data.model.SourceMode
+import com.example.data.model.TimestampInsight
+import com.example.data.network.CommentProcessor
+import com.example.data.network.ProcessedCommentsBundle
+import com.example.data.network.RawYouTubeComment
+import com.example.data.network.RelatedSourcesFetcher
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -114,6 +121,28 @@ private val marsedReportSchema = Schema.obj(
             )
         ),
         "dialectAndSarcasmNote" to Schema.string(description = "تحليل مختصر للهجات العربية أو العربيزي أو السخرية إن وُجدت"),
+        "contentVsCommentsSummary" to Schema.string(description = "مقارنة مركّزة بين مضمون الفيديو/المنشور الأساسي وبين ردّ فعل الجمهور الحقيقي في التعليقات والفجوة بينهما"),
+        "emotions" to Schema.array(
+            description = "توزيع المشاعر والعواطف الدقيقة (4 إلى 5 عناصر مثل: حماس/إعجاب، تشكك/قلق، غضب/إحباط، حيرة/تساؤل، سخرية)",
+            items = Schema.obj(
+                properties = mapOf(
+                    "emotion" to Schema.string(description = "اسم الشعور باللغة العربية"),
+                    "percentage" to Schema.integer(description = "النسبة التقديرية من 0 إلى 100"),
+                    "note" to Schema.string(description = "سبب ظهور هذا الشعور في النقاش"),
+                )
+            )
+        ),
+        "timestampInsights" to Schema.array(
+            description = "أبرز الطوابع الزمنية المذكورة فعلياً في التعليقات فقط (مثال: 03:45). اترك القائمة فارغة إن لم تُذكر طوابع زمنية",
+            items = Schema.obj(
+                properties = mapOf(
+                    "timestamp" to Schema.string(description = "الطابع الزمني كما ورد مثل 03:45"),
+                    "topic" to Schema.string(description = "ما الذي يتحدث عنه الجمهور عند هذه اللحظة"),
+                    "sampleComment" to Schema.string(description = "اقتباس قصير من تعليق يذكر هذا الطابع"),
+                    "count" to Schema.integer(description = "عدد الإشارات التقريبي"),
+                )
+            )
+        ),
         "limitations" to Schema.string(description = "القيود المنهجية بصراحة تامة (مثل أن النقاشات الرقمية ليست استطلاع رأي إحصائياً)"),
         "sourceNotes" to Schema.string(description = "توضيح دقيق لما تم الاعتماد عليه: تعليقات مدخلة، نص رابط مجلوب، أو تحليل استكشافي عام"),
     )
@@ -295,11 +324,16 @@ class MarsedAiService(
         fetchedUrlExcerpt: String? = null,
         urlFetchNotice: String? = null,
         sourceUrl: String? = null,
+        fetchedCommentsBundle: ProcessedCommentsBundle? = null,
+        relatedSources: List<RelatedSourceItem> = emptyList(),
     ): MarsedReport {
-        val hasFetchedYouTubeComments = fetchedUrlExcerpt?.contains("تعليقات جمهور حقيقية جُلبت عبر YouTube Data API v3") == true
+        val manualBundle = rememberManualCommentsBundleIfAny(userComments)
+        val combinedBundle = fetchedCommentsBundle ?: manualBundle
+        val hasRealComments = userComments.isNotBlank() || fetchedCommentsBundle != null
+
         val effectiveSourceMode = when {
-            hasFetchedYouTubeComments -> SourceMode.YOUTUBE_COMMENTS
             userComments.isNotBlank() -> SourceMode.USER_COMMENTS
+            fetchedCommentsBundle != null -> SourceMode.YOUTUBE_COMMENTS
             !fetchedUrlExcerpt.isNullOrBlank() -> SourceMode.URL_FETCHED
             else -> SourceMode.EXPLORATORY_AI
         }
@@ -316,23 +350,34 @@ class MarsedAiService(
                 appendLine()
                 appendLine("--- محتوى الرابط المجلوب ---")
                 appendLine("العنوان: $fetchedUrlTitle")
-                appendLine(fetchedUrlExcerpt.take(12000))
+                appendLine(fetchedUrlExcerpt.take(3500))
                 appendLine("مهم جداً: ركّز تحليلك على موضوع المحتوى الأصلي الموضح في العنوان والوصف واسم القناة أعلاه فقط. لا تحلل منصة الاستضافة (مثل يوتيوب أو المتصفحات أو الأكواد المصدرية) إلا إذا كان المحتوى نفسه يتحدث عنها.")
-                if (hasFetchedYouTubeComments) {
-                    appendLine("تعامل مع قسم تعليقات الجمهور باعتباره عينة تعليقات فعلية جُلبت من YouTube Data API، وليس نقاشاً متوقعاً. استخرج الاتجاهات والأسئلة والطلبات والاعتراضات مع الاستشهاد بعبارات واردة فعلاً في التعليقات. لا تعمم نتائج العينة على كل جمهور الفيديو.")
-                } else {
-                    appendLine("فرّق بوضوح بين مضمون الرابط الأصلي وبين النقاشات العامة المتوقعة حول موضوعه؛ لا تدّعِ أن تعليقات الجمهور جُمعت إذا لم تظهر في المصدر.")
-                }
+                appendLine("فرّق بوضوح بين مضمون الرابط الأصلي وبين النقاشات العامة أو تعليقات الجمهور الفعلية حوله في حقل contentVsCommentsSummary.")
             } else if (!urlFetchNotice.isNullOrBlank()) {
                 appendLine("ملاحظة تقنية حول الرابط: $urlFetchNotice")
+            }
+            if (fetchedCommentsBundle != null) {
+                appendLine()
+                appendLine("--- تعليقات YouTube الحقيقية المجلوبة (${fetchedCommentsBundle.statsLabel}) ---")
+                appendLine(fetchedCommentsBundle.formattedForPrompt.take(6500))
+                if (fetchedCommentsBundle.timestampInsights.isNotEmpty()) {
+                    appendLine()
+                    appendLine("طوابع زمنية رُصدت برمجياً داخل التعليقات: ${fetchedCommentsBundle.timestampInsights.joinToString(" | ") { "${it.timestamp} (${it.count})" }}")
+                }
             }
             if (userComments.isNotBlank()) {
                 appendLine()
                 appendLine("--- نصوص وتعليقات الجمهور المدخلة من المستخدم (المصدر الأساسي للأدلة) ---")
                 appendLine(userComments.take(6000))
             }
+            if (relatedSources.isNotEmpty()) {
+                appendLine()
+                appendLine("--- تغطية إخبارية ومصادر مستقلة مرتبطة بالموضوع (حسب الدول المحددة) ---")
+                appendLine(RelatedSourcesFetcher.formatForPrompt(relatedSources.take(12)))
+                appendLine("مهم جداً: هذه العناوين تغطية إخبارية مستقلة للسياق العام فقط. لا تخلط بينها وبين تعليقات الجمهور على الرابط الأصلي، ولا تنسبها إلى صاحب الفيديو أو إلى المستخدمين داخل الرابط، ووضّح الفرق في sourceNotes وlimitations.")
+            }
             appendLine()
-            appendLine("قدّم التقرير الكامل وفق المخطط المطلوب JSON.")
+            appendLine("قواعد إضافية: إذا لم توجد طوابع زمنية فعلية في التعليقات فاترك timestampInsights فارغة. ضع في emotions من 4 إلى 5 مشاعر دقيقة تعكس النبرة الفعلية. قدّم التقرير الكامل وفق المخطط المطلوب JSON.")
         }
 
         // Verify App Check initialization and token fetch safely BEFORE invoking Firebase AI.
@@ -375,7 +420,19 @@ class MarsedAiService(
             sourceMode = effectiveSourceMode,
             countries = countries.ifEmpty { listOf("مصر", "السعودية") },
             urlFetchNotice = urlFetchNotice,
+            commentsBundle = combinedBundle,
+            relatedSources = relatedSources.take(12),
         )
+    }
+
+    private fun rememberManualCommentsBundleIfAny(userComments: String): ProcessedCommentsBundle? {
+        val lines = userComments.lines().map { it.trim() }.filter { it.isNotBlank() }
+        if (lines.isEmpty()) return null
+        val raw = lines.map { line ->
+            RawYouTubeComment(author = "", text = line, likes = 0, replies = 0)
+        }
+        val processed = CommentProcessor.processComments(raw, "إدخال يدوي")
+        return processed.takeIf { it.keptComments.isNotEmpty() }
     }
 
     suspend fun sendReportChatMessage(
@@ -400,6 +457,13 @@ class MarsedAiService(
             if (report.conArguments.isNotEmpty()) appendLine("اعتراضات المعارضين: ${report.conArguments.joinToString("؛ ")}")
             if (report.unansweredQuestions.isNotEmpty()) appendLine("أسئلة بلا إجابة: ${report.unansweredQuestions.joinToString("؛ ")}")
             if (report.unexpectedInsights.isNotEmpty()) appendLine("اكتشافات غير متوقعة: ${report.unexpectedInsights.joinToString("؛ ")}")
+            if (report.contentVsCommentsSummary.isNotBlank()) appendLine("المحتوى مقابل التعليقات: ${report.contentVsCommentsSummary}")
+            if (report.emotions.isNotEmpty()) appendLine("المشاعر الدقيقة: ${report.emotions.joinToString(" | ") { "${it.emotion} ${it.percentage}%" }}")
+            if (report.timestampInsights.isNotEmpty()) appendLine("طوابع زمنية بارزة: ${report.timestampInsights.joinToString(" | ") { "${it.timestamp}: ${it.topic}" }}")
+            if (report.commentStatsLabel.isNotBlank()) appendLine("إحصاءات التعليقات: ${report.commentStatsLabel}")
+            if (report.relatedSources.isNotEmpty()) {
+                appendLine("تغطية إخبارية مستقلة مرتبطة (${report.relatedSources.size} مصادر): ${report.relatedSources.take(6).joinToString(" | ") { "[${it.country}] ${it.title}" }}")
+            }
             appendLine("القيود المنهجية: ${report.limitations}")
         }
 
@@ -450,6 +514,8 @@ class MarsedAiService(
         sourceMode: SourceMode,
         countries: List<String>,
         urlFetchNotice: String?,
+        commentsBundle: ProcessedCommentsBundle? = null,
+        relatedSources: List<RelatedSourceItem> = emptyList(),
     ): MarsedReport {
         val json = JSONObject(jsonString)
 
@@ -489,6 +555,33 @@ class MarsedAiService(
             )
         }.take(10)
 
+        val emotions = json.optJSONArray("emotions").toObjectList { obj ->
+            EmotionBreakdown(
+                emotion = obj.optString("emotion").take(60),
+                percentage = obj.optInt("percentage", 0).coerceIn(0, 100),
+                note = obj.optString("note").take(240),
+            )
+        }.filter { it.emotion.isNotBlank() }.take(6)
+
+        val aiTimestamps = json.optJSONArray("timestampInsights").toObjectList { obj ->
+            TimestampInsight(
+                timestamp = obj.optString("timestamp").take(20),
+                topic = obj.optString("topic").take(200),
+                sampleComment = obj.optString("sampleComment").take(300),
+                count = obj.optInt("count", 1).coerceAtLeast(1),
+            )
+        }.filter { it.timestamp.isNotBlank() }.take(8)
+
+        val mergedTimestamps = if (commentsBundle != null && commentsBundle.timestampInsights.isNotEmpty()) {
+            val aiByTs = aiTimestamps.associateBy { it.timestamp.trim() }
+            commentsBundle.timestampInsights.map { real ->
+                val enrichedTopic = aiByTs[real.timestamp.trim()]?.topic?.takeIf { it.isNotBlank() }
+                real.copy(topic = enrichedTopic ?: real.topic)
+            }
+        } else {
+            aiTimestamps
+        }
+
         val rawLimitations = json.optString("limitations").take(1800)
         val combinedLimitations = if (!urlFetchNotice.isNullOrBlank()) {
             "$urlFetchNotice\n$rawLimitations".trim().take(2000)
@@ -520,6 +613,14 @@ class MarsedAiService(
                 "النقاشات المنشورة على الإنترنت ليست بديلاً عن استطلاعات الرأي الممثلة إحصائياً."
             },
             sourceNotes = json.optString("sourceNotes", sourceMode.labelAr).take(2000),
+            contentVsCommentsSummary = json.optString("contentVsCommentsSummary").take(1500),
+            emotions = emotions,
+            timestampInsights = mergedTimestamps,
+            highlightComments = commentsBundle?.highlightComments.orEmpty().take(10),
+            fetchedCommentsCount = commentsBundle?.fetchedCount ?: 0,
+            filteredSpamCount = commentsBundle?.filteredSpamCount ?: 0,
+            commentStatsLabel = commentsBundle?.statsLabel.orEmpty().take(160),
+            relatedSources = relatedSources.take(12),
         )
     }
 

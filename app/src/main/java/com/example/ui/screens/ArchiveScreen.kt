@@ -20,14 +20,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.CompareArrows
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,12 +65,17 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.core.signOutUser
+import com.example.data.analytics.ReportComparator
+import com.example.data.analytics.ReportComparisonResult
 import com.example.data.model.MarsedReport
 import com.example.data.repository.MarsedReportRepository
+import com.example.monitor.TopicMonitorScheduler
 import com.example.ui.ArchiveUiState
 import com.example.ui.ArchiveViewModel
 import com.example.ui.components.GoogleSignInButton
 import com.example.ui.components.MarsedSourceBadge
+import com.example.ui.components.ReportComparisonDialog
+import com.example.ui.components.TrendsAndAlertsSection
 import com.example.ui.theme.LocalMarsedColors
 import com.google.firebase.auth.FirebaseUser
 
@@ -106,6 +115,22 @@ fun ArchiveScreen(
 
     var searchQuery by remember { mutableStateOf("") }
     var reportToDelete by remember { mutableStateOf<MarsedReport?>(null) }
+    var compareMode by remember { mutableStateOf(false) }
+    var selectedCompareIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var activeComparison by remember { mutableStateOf<ReportComparisonResult?>(null) }
+
+    val loadedReports = (state as? ArchiveUiState.Success)?.reports.orEmpty()
+    val shiftAlerts = remember(loadedReports) {
+        ReportComparator.detectShiftAlerts(loadedReports)
+    }
+    val trendSeries = remember(loadedReports) {
+        ReportComparator.buildTrendSeries(loadedReports)
+    }
+    LaunchedEffect(state, loadedReports) {
+        if (state is ArchiveUiState.Success) {
+            TopicMonitorScheduler.syncPinnedTopics(context, loadedReports)
+        }
+    }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -236,6 +261,65 @@ fun ArchiveScreen(
                 }
 
                 is ArchiveUiState.Success -> {
+                    if (shiftAlerts.isNotEmpty() || trendSeries.isNotEmpty()) {
+                        item {
+                            TrendsAndAlertsSection(
+                                alerts = shiftAlerts,
+                                trends = trendSeries,
+                                onOpenReport = onOpenReport,
+                            )
+                        }
+                    }
+
+                    if (uiState.reports.size >= 2) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                FilterChip(
+                                    selected = compareMode,
+                                    onClick = {
+                                        compareMode = !compareMode
+                                        if (!compareMode) selectedCompareIds = emptyList()
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.CompareArrows,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    label = { Text(if (compareMode) "إلغاء المقارنة" else "مقارنة تقريرين") },
+                                    modifier = Modifier.testTag("compare_mode_button"),
+                                )
+                                if (compareMode) {
+                                    if (selectedCompareIds.size == 2) {
+                                        Button(
+                                            onClick = {
+                                                val left = uiState.reports.firstOrNull { it.id == selectedCompareIds[0] }
+                                                val right = uiState.reports.firstOrNull { it.id == selectedCompareIds[1] }
+                                                if (left != null && right != null) {
+                                                    activeComparison = ReportComparator.compare(left, right)
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("open_comparison_button"),
+                                        ) {
+                                            Text("عرض المقارنة")
+                                        }
+                                    } else {
+                                        Text(
+                                            text = "اختر تقريرين (${selectedCompareIds.size}/2)",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     val filtered = uiState.reports.filter {
                         searchQuery.isBlank() ||
                             it.query.contains(searchQuery, ignoreCase = true) ||
@@ -250,9 +334,26 @@ fun ArchiveScreen(
                         }
                     } else {
                         items(filtered, key = { it.id.ifBlank { it.query } }) { report ->
+                            val selectionIndex = selectedCompareIds.indexOf(report.id)
+                            val selectionTag = when (selectionIndex) {
+                                0 -> "أ"
+                                1 -> "ب"
+                                else -> null
+                            }
                             SavedReportCard(
                                 report = report,
-                                onClick = { onOpenReport(report) },
+                                selectionTag = selectionTag,
+                                onClick = {
+                                    if (compareMode && report.id.isNotBlank()) {
+                                        selectedCompareIds = when {
+                                            report.id in selectedCompareIds -> selectedCompareIds - report.id
+                                            selectedCompareIds.size < 2 -> selectedCompareIds + report.id
+                                            else -> listOf(selectedCompareIds[1], report.id)
+                                        }
+                                    } else {
+                                        onOpenReport(report)
+                                    }
+                                },
                                 onTogglePin = { archiveViewModel.togglePin(report) },
                                 onDeleteClick = { reportToDelete = report },
                             )
@@ -292,6 +393,14 @@ fun ArchiveScreen(
                     Text(stringResource(R.string.cd_cancel))
                 }
             },
+        )
+    }
+
+    activeComparison?.let { comp ->
+        ReportComparisonDialog(
+            comparison = comp,
+            onDismiss = { activeComparison = null },
+            onOpenReport = onOpenReport,
         )
     }
 }
@@ -392,6 +501,7 @@ private fun EmptyArchiveView(hasAnyReports: Boolean) {
 @Composable
 private fun SavedReportCard(
     report: MarsedReport,
+    selectionTag: String? = null,
     onClick: () -> Unit,
     onTogglePin: () -> Unit,
     onDeleteClick: () -> Unit,
@@ -399,10 +509,20 @@ private fun SavedReportCard(
     val semantic = LocalMarsedColors.current
     Card(
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(
+            containerColor = if (selectionTag != null) {
+                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.28f)
+            } else {
+                MaterialTheme.colorScheme.surface
+            }
+        ),
         border = BorderStroke(
-            width = if (report.pinned) 1.5.dp else 1.dp,
-            color = if (report.pinned) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant,
+            width = if (selectionTag != null || report.pinned) 1.5.dp else 1.dp,
+            color = when {
+                selectionTag != null -> MaterialTheme.colorScheme.primary
+                report.pinned -> MaterialTheme.colorScheme.secondary
+                else -> MaterialTheme.colorScheme.outlineVariant
+            },
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -418,7 +538,26 @@ private fun SavedReportCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                MarsedSourceBadge(sourceMode = report.sourceModeEnum())
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (selectionTag != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primary,
+                            shape = RoundedCornerShape(999.dp),
+                        ) {
+                            Text(
+                                text = "تقرير $selectionTag",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                    MarsedSourceBadge(sourceMode = report.sourceModeEnum())
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onTogglePin) {
                         Icon(

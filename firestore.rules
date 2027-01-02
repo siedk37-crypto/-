@@ -50,7 +50,7 @@ service cloud.firestore {
              data.query is string && data.query.size() >= 1 && data.query.size() <= 500 &&
              data.queryMode in ['TOPIC', 'QUESTION', 'URL'] &&
              (!('sourceUrl' in data) || (data.sourceUrl is string && data.sourceUrl.size() <= 1000)) &&
-             data.sourceMode in ['USER_COMMENTS', 'URL_FETCHED', 'EXPLORATORY_AI'] &&
+             data.sourceMode in ['USER_COMMENTS', 'URL_FETCHED', 'YOUTUBE_COMMENTS', 'EXPLORATORY_AI'] &&
              isValidStringList(data.countries, 10) &&
              data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 4000 &&
              isValidPercentage(data.sentimentPositive) &&
@@ -68,6 +68,14 @@ service cloud.firestore {
              data.dialectAndSarcasmNote is string && data.dialectAndSarcasmNote.size() <= 1500 &&
              data.limitations is string && data.limitations.size() <= 2000 &&
              data.sourceNotes is string && data.sourceNotes.size() <= 2000 &&
+             (!('contentVsCommentsSummary' in data) || (data.contentVsCommentsSummary is string && data.contentVsCommentsSummary.size() <= 1500)) &&
+             (!('emotions' in data) || isValidMapList(data.emotions, 6)) &&
+             (!('timestampInsights' in data) || isValidMapList(data.timestampInsights, 8)) &&
+             (!('highlightComments' in data) || isValidMapList(data.highlightComments, 10)) &&
+             (!('fetchedCommentsCount' in data) || (data.fetchedCommentsCount is int && data.fetchedCommentsCount >= 0)) &&
+             (!('filteredSpamCount' in data) || (data.filteredSpamCount is int && data.filteredSpamCount >= 0)) &&
+             (!('commentStatsLabel' in data) || (data.commentStatsLabel is string && data.commentStatsLabel.size() <= 160)) &&
+             (!('relatedSources' in data) || isValidMapList(data.relatedSources, 12)) &&
              isValidMapList(data.chatMessages, 40) &&
              data.pinned is bool &&
              data.createdAt is timestamp &&
@@ -96,7 +104,9 @@ service cloud.firestore {
                          'confidenceScore', 'sampleCountLabel', 'intents', 'proArguments',
                          'conArguments', 'unansweredQuestions', 'unexpectedInsights',
                          'expandedKeywords', 'countryComparisons', 'dialectAndSarcasmNote',
-                         'limitations', 'sourceNotes', 'chatMessages', 'pinned',
+                         'limitations', 'sourceNotes', 'contentVsCommentsSummary', 'emotions',
+                         'timestampInsights', 'highlightComments', 'fetchedCommentsCount',
+                         'filteredSpamCount', 'commentStatsLabel', 'relatedSources', 'chatMessages', 'pinned',
                          'createdAt', 'updatedAt'
                        ]) &&
                        incoming().createdAt <= request.time &&

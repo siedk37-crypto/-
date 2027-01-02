@@ -12,6 +12,8 @@ import com.example.data.model.MarsedCatalog
 import com.example.data.model.MarsedReport
 import com.example.data.model.QueryMode
 import com.example.data.model.ReportChatMessage
+import com.example.data.network.ProcessedCommentsBundle
+import com.example.data.network.RelatedSourcesFetcher
 import com.example.data.network.UrlContentFetcher
 import com.example.data.network.UrlFetchResult
 import com.example.data.repository.MarsedReportRepository
@@ -78,6 +80,7 @@ data class MarsedUiState(
 class MarsedViewModel(
     private val aiService: MarsedAiService = MarsedAiService(),
     private val urlFetcher: UrlContentFetcher = UrlContentFetcher(),
+    private val relatedSourcesFetcher: RelatedSourcesFetcher = RelatedSourcesFetcher(),
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MarsedUiState())
@@ -223,6 +226,7 @@ class MarsedViewModel(
                 var fetchedExcerpt: String? = null
                 var urlNotice: String? = null
                 var normalizedUrl: String? = null
+                var fetchedCommentsBundle: ProcessedCommentsBundle? = null
 
                 if (mode == QueryMode.URL) {
                     _uiState.update { it.copy(analysisState = AnalysisState.FetchingUrl) }
@@ -231,6 +235,8 @@ class MarsedViewModel(
                             normalizedUrl = result.url
                             fetchedTitle = result.title
                             fetchedExcerpt = result.excerpt
+                            fetchedCommentsBundle = result.commentsBundle
+                            urlNotice = result.notice
                         }
                         is UrlFetchResult.Unavailable -> {
                             normalizedUrl = result.url
@@ -251,6 +257,20 @@ class MarsedViewModel(
 
                 _uiState.update { it.copy(analysisState = AnalysisState.Analyzing) }
 
+                val newsQuery = (fetchedTitle ?: mainQuery).trim()
+                val relatedSources = try {
+                    if (mode == QueryMode.URL && fetchedTitle.isNullOrBlank()) {
+                        emptyList()
+                    } else {
+                        relatedSourcesFetcher.fetchAllOpenSources(newsQuery, countries)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Independent news fetch failed non-blockingly", e)
+                    emptyList()
+                }
+
                 val report = aiService.analyzeOpinion(
                     query = fetchedTitle ?: mainQuery,
                     queryMode = mode,
@@ -260,6 +280,8 @@ class MarsedViewModel(
                     fetchedUrlExcerpt = fetchedExcerpt,
                     urlFetchNotice = urlNotice,
                     sourceUrl = normalizedUrl,
+                    fetchedCommentsBundle = fetchedCommentsBundle,
+                    relatedSources = relatedSources,
                 )
 
                 _uiState.update {

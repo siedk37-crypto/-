@@ -23,13 +23,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Comment
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.Comment
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.TravelExplore
@@ -145,7 +145,7 @@ fun DiscoverScreen(
                             QueryMode.entries.forEachIndexed { index, mode ->
                                 val icon = when (mode) {
                                     QueryMode.TOPIC -> Icons.Rounded.Forum
-                                    QueryMode.QUESTION -> Icons.Rounded.HelpOutline
+                                    QueryMode.QUESTION -> Icons.AutoMirrored.Rounded.HelpOutline
                                     QueryMode.URL -> Icons.Rounded.Link
                                 }
                                 SegmentedButton(
@@ -258,7 +258,7 @@ fun DiscoverScreen(
                                     modifier = Modifier.weight(1f),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Comment,
+                                        imageVector = Icons.AutoMirrored.Rounded.Comment,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.secondary,
                                         modifier = Modifier.size(18.dp),
@@ -333,6 +333,28 @@ fun DiscoverScreen(
                                             selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                         ),
                                         modifier = Modifier.testTag("country_chip_$country"),
+                                    )
+                                }
+                            }
+                        }
+
+                        // Active official source connectors summary
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.testTag("official_connectors_row"),
+                        ) {
+                            listOf("YouTube API", "Google News RSS", "Hacker News API", "Wikipedia API").forEach { name ->
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                ) {
+                                    Text(
+                                        text = name,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                                     )
                                 }
                             }
@@ -485,7 +507,7 @@ fun DiscoverScreen(
                                 ) {
                                     Icon(
                                         imageVector = if (prompt.sampleComments.isNotBlank()) {
-                                            Icons.Rounded.Comment
+                                            Icons.AutoMirrored.Rounded.Comment
                                         } else {
                                             Icons.Rounded.TravelExplore
                                         },

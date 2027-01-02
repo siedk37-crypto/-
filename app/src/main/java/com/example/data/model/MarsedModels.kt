@@ -67,6 +67,80 @@ data class AudienceIntent(
 
 @Keep
 @IgnoreExtraProperties
+data class EmotionBreakdown(
+    val emotion: String = "",
+    val percentage: Int = 0,
+    val note: String = "",
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "emotion" to emotion.take(60),
+        "percentage" to percentage.coerceIn(0, 100),
+        "note" to note.take(240),
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class TimestampInsight(
+    val timestamp: String = "",
+    val topic: String = "",
+    val sampleComment: String = "",
+    val count: Int = 1,
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "timestamp" to timestamp.take(20),
+        "topic" to topic.take(200),
+        "sampleComment" to sampleComment.take(300),
+        "count" to count.coerceAtLeast(1),
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class HighlightComment(
+    val text: String = "",
+    val likes: Int = 0,
+    val replies: Int = 0,
+    val author: String = "",
+    val tag: String = "",
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "text" to text.take(500),
+        "likes" to likes.coerceAtLeast(0),
+        "replies" to replies.coerceAtLeast(0),
+        "author" to author.take(80),
+        "tag" to tag.take(40),
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class RelatedSourceItem(
+    val title: String = "",
+    val publisher: String = "",
+    val country: String = "",
+    val url: String = "",
+    val publishedAt: String = "",
+    val sourceType: String = "news",
+) {
+    fun sourceTypeLabelAr(): String = when (sourceType.lowercase()) {
+        "community" -> "نقاش مجتمعي"
+        "encyclopedia" -> "مرجع معرفي"
+        else -> "خبر مستقل"
+    }
+
+    fun toMap(): Map<String, Any> = mapOf(
+        "title" to title.take(260),
+        "publisher" to publisher.take(100),
+        "country" to country.take(40),
+        "url" to url.take(800),
+        "publishedAt" to publishedAt.take(80),
+        "sourceType" to sourceType.take(24),
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
 data class CountryComparison(
     val country: String = "",
     val tone: String = "",
@@ -121,6 +195,14 @@ data class MarsedReport(
     val dialectAndSarcasmNote: String = "",
     val limitations: String = "",
     val sourceNotes: String = "",
+    val contentVsCommentsSummary: String = "",
+    val emotions: List<EmotionBreakdown> = emptyList(),
+    val timestampInsights: List<TimestampInsight> = emptyList(),
+    val highlightComments: List<HighlightComment> = emptyList(),
+    val fetchedCommentsCount: Int = 0,
+    val filteredSpamCount: Int = 0,
+    val commentStatsLabel: String = "",
+    val relatedSources: List<RelatedSourceItem> = emptyList(),
     val chatMessages: List<ReportChatMessage> = emptyList(),
     val pinned: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -134,11 +216,22 @@ data class MarsedReport(
         appendLine("الموضوع: $query")
         appendLine("مصدر الأدلة: ${sourceModeEnum().labelAr}")
         appendLine("درجة الثقة: $confidenceScore% | $sampleCountLabel")
+        if (commentStatsLabel.isNotBlank()) {
+            appendLine("إحصاءات التعليقات: $commentStatsLabel")
+        }
         appendLine()
         appendLine("الملخص التنفيذي:")
         appendLine(summary)
+        if (contentVsCommentsSummary.isNotBlank()) {
+            appendLine()
+            appendLine("مضمون المحتوى مقابل تعليقات الجمهور:")
+            appendLine(contentVsCommentsSummary)
+        }
         appendLine()
         appendLine("توزيع التوجهات: مؤيد $sentimentPositive% | محايد $sentimentNeutral% | معارض $sentimentNegative%")
+        if (emotions.isNotEmpty()) {
+            appendLine("توزيع المشاعر: ${emotions.joinToString(" | ") { "${it.emotion} ${it.percentage}%" }}")
+        }
         if (intents.isNotEmpty()) {
             appendLine()
             appendLine("أبرز نوايا الجمهور:")
@@ -146,6 +239,13 @@ data class MarsedReport(
                 appendLine("${idx + 1}. ${intent.type} (أولوية: ${intent.priorityEnum().labelAr} | التكرار: ${intent.count})")
                 appendLine("   ${intent.description}")
                 appendLine("   توصية: ${intent.recommendation}")
+            }
+        }
+        if (timestampInsights.isNotEmpty()) {
+            appendLine()
+            appendLine("أبرز الطوابع الزمنية المذكورة:")
+            timestampInsights.forEach { ts ->
+                appendLine("- [${ts.timestamp}] ${ts.topic} (${ts.count} إشارات)")
             }
         }
         if (proArguments.isNotEmpty()) {
@@ -157,6 +257,20 @@ data class MarsedReport(
             appendLine()
             appendLine("اعتراضات المعارضين:")
             conArguments.forEach { appendLine("- $it") }
+        }
+        if (unansweredQuestions.isNotEmpty()) {
+            appendLine()
+            appendLine("الأسئلة المتكررة:")
+            unansweredQuestions.forEach { appendLine("- $it") }
+        }
+        if (relatedSources.isNotEmpty()) {
+            appendLine()
+            appendLine("تغطية ونقاشات مستقلة مرتبطة:")
+            relatedSources.forEach { src ->
+                val meta = listOf(src.country, src.publisher).filter { it.isNotBlank() }.joinToString(" | ")
+                appendLine("- ${src.title}${if (meta.isNotBlank()) " ($meta)" else ""}")
+                if (src.url.isNotBlank()) appendLine("  ${src.url}")
+            }
         }
         if (limitations.isNotBlank()) {
             appendLine()
@@ -215,12 +329,12 @@ object MarsedCatalog {
             countries = listOf("مصر", "السعودية"),
             sampleComments = """
                 بكام السعر في مصر وهل فيه خصم؟
-                الصوت في الفيديو واطي شوية، لو حسنتوا المايك هيبقى ممتاز
+                الصوت في الفيديو واطي شوية عند 02:15، لو حسنتوا المايك هيبقى ممتاز
                 اعمل فيديو مقارنة بينه وبين المنافس في نفس الفئة السعرية
                 أنا جربته شهرين والبطارية فعلاً ممتازة بس الكاميرا بالليل ضعيفة
                 الرابط فين للشراء الرسمي؟
                 عايزين نتعاون معاك لإعلان عن إكسسوارات الموبايل
-                مش موافق إن ده أفضل اختيار، الشاشة أقل من المتوقع
+                مش موافق إن ده أفضل اختيار، الشاشة أقل من المتوقع عند 06:40
                 مين جرب الشحن السريع مع الاستخدام اليومي؟
             """.trimIndent(),
         ),
@@ -235,7 +349,7 @@ object MarsedCatalog {
     val quickChatPrompts = listOf(
         "إيه أكتر نية ظهرت في التعليقات؟",
         "فيه ناس بتسأل عن السعر؟",
-        "إيه الفجوة بين المؤيدين والمعارضين؟",
+        "إيه الفرق بين مضمون الفيديو والتعليقات؟",
         "اقترح خطة محتوى عملية من النوايا",
         "إزاي أرد على النقد المفيد؟",
     )

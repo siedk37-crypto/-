@@ -1,0 +1,215 @@
+package com.example
+
+import com.example.core.AppCheckProviderType
+import com.example.core.AppCheckTokenResult
+import com.example.data.ai.MarsedAiService
+import com.example.data.export.ReportExporter
+import com.example.data.model.AudienceIntent
+import com.example.data.model.EmotionBreakdown
+import com.example.data.model.IntentPriority
+import com.example.data.model.MarsedReport
+import com.example.data.model.QueryMode
+import com.example.data.model.RelatedSourceItem
+import com.example.data.network.RelatedSourcesFetcher
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class RelatedSourcesAndExportTest {
+
+    @Test
+    fun localeForCountry_mapsSupportedArabMarketsAndGlobal() {
+        val fetcher = RelatedSourcesFetcher()
+        assertEquals("EG:ar", fetcher.localeForCountry("مصر").ceid)
+        assertEquals("SA:ar", fetcher.localeForCountry("السعودية").ceid)
+        assertEquals("MA:ar", fetcher.localeForCountry("المغرب").ceid)
+        assertEquals("AE:ar", fetcher.localeForCountry("الإمارات").ceid)
+        assertEquals("JO:ar", fetcher.localeForCountry("الأردن").ceid)
+        assertEquals("US:en", fetcher.localeForCountry("عالمي").ceid)
+        assertEquals("US:en", fetcher.localeForCountry("غير معروف").ceid)
+    }
+
+    @Test
+    fun parseRssItems_stripsPublisherAppliesLimitAndRejectsXxe() {
+        val fetcher = RelatedSourcesFetcher()
+        val rssXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0">
+              <channel>
+                <item>
+                  <title>انتشار السيارات الكهربائية يتسارع - اليوم السابع</title>
+                  <link>https://example.com/ev-1</link>
+                  <pubDate>Mon, 01 Jan 2027 10:00:00 GMT</pubDate>
+                  <source>اليوم السابع</source>
+                </item>
+                <item>
+                  <title>أسعار الشحن المنزلي الجديدة - الاقتصادية</title>
+                  <link>https://example.com/ev-2</link>
+                  <pubDate>Tue, 02 Jan 2027 11:00:00 GMT</pubDate>
+                </item>
+                <item>
+                  <title>خبر ثالث يجب تجاهله بسبب الحد</title>
+                  <link>https://example.com/ev-3</link>
+                </item>
+              </channel>
+            </rss>
+        """.trimIndent()
+
+        val items = fetcher.parseRssItems(rssXml, "مصر", limit = 2)
+        assertEquals(2, items.size)
+        assertEquals("انتشار السيارات الكهربائية يتسارع", items[0].title)
+        assertEquals("اليوم السابع", items[0].publisher)
+        assertEquals("مصر", items[0].country)
+        assertEquals("أسعار الشحن المنزلي الجديدة", items[1].title)
+        assertEquals("الاقتصادية", items[1].publisher)
+
+        // XXE payload with DOCTYPE must be safely rejected (returns empty list)
+        val xxeXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE foo [ <!ENTITY xxe SYSTEM "file:///etc/passwd"> ]>
+            <rss version="2.0"><channel><item><title>&xxe;</title></item></channel></rss>
+        """.trimIndent()
+        assertTrue(fetcher.parseRssItems(xxeXml, "مصر", limit = 3).isEmpty())
+    }
+
+    @Test
+    fun formatForPrompt_formatsCountryPublisherAndTitle() {
+        val formatted = RelatedSourcesFetcher.formatForPrompt(
+            listOf(
+                RelatedSourceItem(
+                    title = "تحليل السوق المصري",
+                    publisher = "الأهرام",
+                    country = "مصر",
+                    url = "https://example.com/a",
+                    publishedAt = "Mon, 01 Jan 2027 10:00:00 GMT",
+                )
+            )
+        )
+        assertTrue(formatted.contains("1. [خبر مستقل | مصر | الأهرام | Mon, 01 Jan 2027 10:00] تحليل السوق المصري"))
+    }
+
+    @Test
+    fun csvExporter_writesUtf8BomEscapesFieldsAndIncludesSections() {
+        assertEquals("\"مرحبا \"\"عالم\"\" سطر\"", ReportExporter.escapeCsvField("مرحبا \"عالم\"\nسطر"))
+
+        val report = MarsedReport(
+            query = "السيارات الكهربائية",
+            sourceMode = "USER_COMMENTS",
+            summary = "ملخص مع \"اقتباس\"",
+            sentimentPositive = 50,
+            sentimentNeutral = 30,
+            sentimentNegative = 20,
+            confidenceScore = 78,
+            sampleCountLabel = "10 تعليقات",
+            intents = listOf(
+                AudienceIntent(
+                    type = "سؤال يحتاج إجابة",
+                    description = "كم تكلفة الشحن؟",
+                    count = 4,
+                    priority = IntentPriority.HIGH.name,
+                    recommendation = "أضف جدول أسعار",
+                    evidenceQuotes = listOf("بكام الشحن؟"),
+                )
+            ),
+            emotions = listOf(EmotionBreakdown("تشكك", 40, "بسبب السعر")),
+            relatedSources = listOf(
+                RelatedSourceItem(
+                    title = "تغطية مستقلة",
+                    publisher = "الشرق",
+                    country = "السعودية",
+                    url = "https://example.com/news",
+                    publishedAt = "2027-01-01",
+                )
+            ),
+            limitations = "ليست عينة إحصائية ممثلة.",
+        )
+
+        val csv = ReportExporter.buildCsvContent(report)
+        assertTrue(csv.startsWith("\uFEFFsection,label,priority_or_tag"))
+        assertTrue(csv.contains("\"emotion\",\"تشكك\",\"\",\"40%\""))
+        assertTrue(csv.contains("\"intent\",\"سؤال يحتاج إجابة\",\"عالية\",\"4\""))
+        assertTrue(csv.contains("\"related_source\",\"تغطية مستقلة\",\"خبر مستقل | السعودية\""))
+        assertTrue(csv.contains("\"limitations\""))
+        assertTrue(csv.contains("\"\"اقتباس\"\""))
+    }
+
+    @Test
+    fun aiService_separatesUrlCommentsFromRelatedSourcesAndPreservesSources() = runBlocking {
+        var capturedPrompt = ""
+        val fakeJson = """
+            {
+              "summary": "ملخص تحليلي",
+              "sentimentPositive": 40,
+              "sentimentNeutral": 35,
+              "sentimentNegative": 25,
+              "confidenceScore": 70,
+              "sampleCountLabel": "تعليق مدخل + تغطية مستقلة",
+              "intents": [],
+              "proArguments": ["حجة مؤيدة"],
+              "conArguments": ["حجة معارضة"],
+              "unansweredQuestions": [],
+              "unexpectedInsights": [],
+              "expandedKeywords": [],
+              "countryComparisons": [],
+              "dialectAndSarcasmNote": "",
+              "contentVsCommentsSummary": "فرق واضح",
+              "emotions": [{"emotion": "حماس", "percentage": 45, "note": "تجربة إيجابية"}],
+              "timestampInsights": [],
+              "limitations": "قيود منهجية",
+              "sourceNotes": "مفصولة بوضوح"
+            }
+        """.trimIndent()
+
+        val aiService = MarsedAiService(
+            appCheckVerifier = {
+                AppCheckTokenResult.Success(
+                    provider = AppCheckProviderType.DEBUG,
+                    isDebugBuild = true,
+                    expireTimeMillis = System.currentTimeMillis() + 3_600_000L,
+                    hasPersistedDebugSecret = true,
+                )
+            },
+            reportGeneratorOverride = { prompt ->
+                capturedPrompt = prompt
+                fakeJson
+            },
+        )
+
+        val independentSources = listOf(
+            RelatedSourceItem(
+                title = "تقرير مستقل عن البنية التحتية",
+                publisher = "الجزيرة نت",
+                country = "عالمي",
+                url = "https://example.com/indep",
+                publishedAt = "2027-01-02",
+            )
+        )
+
+        val report = aiService.analyzeOpinion(
+            query = "السيارات الكهربائية",
+            queryMode = QueryMode.URL,
+            countries = listOf("مصر"),
+            userComments = "هل توجد محطات شحن في الإسكندرية؟",
+            fetchedUrlTitle = "مراجعة سيارة كهربائية",
+            fetchedUrlExcerpt = "وصف الفيديو التجريبي",
+            sourceUrl = "https://youtu.be/test1234567",
+            relatedSources = independentSources,
+        )
+
+        assertTrue(capturedPrompt.contains("--- نصوص وتعليقات الجمهور المدخلة من المستخدم"))
+        assertTrue(capturedPrompt.contains("--- تغطية إخبارية ومصادر مستقلة مرتبطة بالموضوع"))
+        assertTrue(capturedPrompt.contains("لا تخلط بينها وبين تعليقات الجمهور على الرابط الأصلي"))
+        assertEquals(1, report.relatedSources.size)
+        assertEquals("تقرير مستقل عن البنية التحتية", report.relatedSources[0].title)
+        assertTrue(report.toShareableText().contains("تغطية ونقاشات مستقلة مرتبطة:"))
+        assertTrue(report.toShareableText().contains("https://example.com/indep"))
+        assertFalse(report.toShareableText().isBlank())
+    }
+}

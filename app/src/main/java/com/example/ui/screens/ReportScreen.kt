@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -27,19 +29,26 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.CompareArrows
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.CheckCircleOutline
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Mood
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.QuestionAnswer
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.TravelExplore
@@ -48,6 +57,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -60,6 +71,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,11 +82,20 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.LinearProgressIndicator
 import com.example.R
+import com.example.data.export.ReportExporter
 import com.example.data.model.AudienceIntent
 import com.example.data.model.CountryComparison
+import com.example.data.model.EmotionBreakdown
+import com.example.data.model.HighlightComment
 import com.example.data.model.IntentPriority
 import com.example.data.model.MarsedReport
+import com.example.data.model.RelatedSourceItem
+import com.example.data.model.TimestampInsight
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.example.ui.components.ConfidenceMeterBar
 import com.example.ui.components.MarsedPriorityBadge
 import com.example.ui.components.MarsedSourceBadge
@@ -152,8 +173,11 @@ fun ReportScreen(
         return
     }
 
-    var selectedSection by remember(report.query) { mutableStateOf(ReportSection.INTENTS) }
+    val coroutineScope = rememberCoroutineScope()
+    var selectedSection by remember(report.query) { mutableStateOf(ReportSection.OVERVIEW) }
     var intentPriorityFilter by remember(report.query) { mutableStateOf<IntentPriority?>(null) }
+    var showExportMenu by remember { mutableStateOf(false) }
+    var isExporting by remember { mutableStateOf(false) }
 
     val sortedIntents = remember(report.intents, intentPriorityFilter) {
         report.intents
@@ -218,6 +242,29 @@ fun ReportScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
 
+                        if (report.fetchedCommentsCount > 0 || report.intents.isNotEmpty() || report.relatedSources.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (report.fetchedCommentsCount > 0) {
+                                    TelemetryPill("تعليقات محلّلة", "${report.fetchedCommentsCount}")
+                                }
+                                if (report.filteredSpamCount > 0) {
+                                    TelemetryPill("سبام مُصفّى", "${report.filteredSpamCount}")
+                                }
+                                if (report.intents.isNotEmpty()) {
+                                    TelemetryPill("نوايا مرصودة", "${report.intents.size}")
+                                }
+                                if (report.timestampInsights.isNotEmpty()) {
+                                    TelemetryPill("طوابع زمنية", "${report.timestampInsights.size}")
+                                }
+                                if (report.relatedSources.isNotEmpty()) {
+                                    TelemetryPill("مصادر مستقلة", "${report.relatedSources.size}")
+                                }
+                            }
+                        }
+
                         // Quick actions: Save / Chat / Share
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -266,27 +313,104 @@ fun ReportScreen(
                                 Text("اسأل التقرير")
                             }
 
-                            OutlinedButton(
-                                onClick = {
-                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, report.toShareableText())
+                            Box {
+                                OutlinedButton(
+                                    onClick = { if (!isExporting) showExportMenu = true },
+                                    enabled = !isExporting,
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("share_report_button"),
+                                ) {
+                                    if (isExporting) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp,
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Share,
+                                            contentDescription = stringResource(R.string.share_report),
+                                            modifier = Modifier.size(18.dp),
+                                        )
                                     }
-                                    context.startActivity(
-                                        Intent.createChooser(shareIntent, context.getString(R.string.share_report))
+                                }
+
+                                DropdownMenu(
+                                    expanded = showExportMenu,
+                                    onDismissRequest = { showExportMenu = false },
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("مشاركة نصية") },
+                                        leadingIcon = { Icon(Icons.Rounded.Description, null) },
+                                        onClick = {
+                                            showExportMenu = false
+                                            runCatching {
+                                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                    type = "text/plain"
+                                                    putExtra(Intent.EXTRA_TEXT, report.toShareableText())
+                                                }
+                                                context.startActivity(
+                                                    Intent.createChooser(shareIntent, context.getString(R.string.share_report))
+                                                )
+                                            }.onFailure {
+                                                Toast.makeText(context, "تعذّر فتح قائمة المشاركة.", Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("export_menu_text"),
                                     )
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("share_report_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Share,
-                                    contentDescription = stringResource(R.string.share_report),
-                                    modifier = Modifier.size(18.dp),
-                                )
+                                    DropdownMenuItem(
+                                        text = { Text("تصدير PDF") },
+                                        leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, null) },
+                                        onClick = {
+                                            showExportMenu = false
+                                            isExporting = true
+                                            coroutineScope.launch {
+                                                runCatching {
+                                                    val pdfFile = withContext(Dispatchers.IO) {
+                                                        ReportExporter.exportPdfFile(context, report)
+                                                    }
+                                                    ReportExporter.shareFile(
+                                                        context = context,
+                                                        file = pdfFile,
+                                                        mimeType = "application/pdf",
+                                                        chooserTitle = "مشاركة تقرير PDF",
+                                                    )
+                                                }.onFailure {
+                                                    Toast.makeText(context, "تعذّر تصدير ملف PDF.", Toast.LENGTH_SHORT).show()
+                                                }
+                                                isExporting = false
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("export_menu_pdf"),
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("تصدير CSV (Excel)") },
+                                        leadingIcon = { Icon(Icons.Rounded.TableChart, null) },
+                                        onClick = {
+                                            showExportMenu = false
+                                            isExporting = true
+                                            coroutineScope.launch {
+                                                runCatching {
+                                                    val csvFile = withContext(Dispatchers.IO) {
+                                                        ReportExporter.exportCsvFile(context, report)
+                                                    }
+                                                    ReportExporter.shareFile(
+                                                        context = context,
+                                                        file = csvFile,
+                                                        mimeType = "text/csv",
+                                                        chooserTitle = "مشاركة تقرير CSV",
+                                                    )
+                                                }.onFailure {
+                                                    Toast.makeText(context, "تعذّر تصدير ملف CSV.", Toast.LENGTH_SHORT).show()
+                                                }
+                                                isExporting = false
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("export_menu_csv"),
+                                    )
+                                }
                             }
                         }
                     }
@@ -351,6 +475,55 @@ fun ReportScreen(
                         }
                     }
 
+                    if (report.contentVsCommentsSummary.isNotBlank()) {
+                        item {
+                            SectionCard(
+                                title = "مضمون المحتوى مقابل تعليقات الجمهور",
+                                icon = Icons.AutoMirrored.Rounded.CompareArrows,
+                                iconTint = MaterialTheme.colorScheme.secondary,
+                            ) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f),
+                                    shape = MaterialTheme.shapes.medium,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = report.contentVsCommentsSummary,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(12.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (report.emotions.isNotEmpty()) {
+                        item {
+                            SectionCard(
+                                title = "توزيع المشاعر الدقيقة",
+                                icon = Icons.Rounded.Mood,
+                            ) {
+                                report.emotions.forEach { item ->
+                                    EmotionMeterRow(item)
+                                }
+                            }
+                        }
+                    }
+
+                    if (report.timestampInsights.isNotEmpty()) {
+                        item {
+                            SectionCard(
+                                title = "لحظات وطوابع زمنية بارزة",
+                                icon = Icons.Rounded.Schedule,
+                            ) {
+                                report.timestampInsights.forEach { ts ->
+                                    TimestampInsightRow(ts)
+                                }
+                            }
+                        }
+                    }
+
                     if (report.unexpectedInsights.isNotEmpty()) {
                         item {
                             SectionCard(
@@ -364,6 +537,23 @@ fun ReportScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+
+                    if (report.relatedSources.isNotEmpty()) {
+                        item {
+                            RelatedSourcesSection(
+                                sources = report.relatedSources,
+                                onOpenUrl = { url ->
+                                    if (url.startsWith("https://") || url.startsWith("http://")) {
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                        }.onFailure {
+                                            Toast.makeText(context, "تعذّر فتح الرابط.", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                },
+                            )
                         }
                     }
 
@@ -482,6 +672,20 @@ fun ReportScreen(
                             }
                         }
                     }
+
+                    if (report.highlightComments.isNotEmpty()) {
+                        item {
+                            SectionCard(
+                                title = "أبرز التعليقات والأسئلة الفعلية",
+                                icon = Icons.Rounded.FormatQuote,
+                                iconTint = MaterialTheme.colorScheme.secondary,
+                            ) {
+                                report.highlightComments.forEach { comment ->
+                                    HighlightCommentItem(comment)
+                                }
+                            }
+                        }
+                    }
                 }
 
                 ReportSection.COUNTRIES -> {
@@ -536,10 +740,30 @@ fun ReportScreen(
                             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                             EvidenceRow("مصدر الأدلة", report.sourceModeEnum().labelAr)
                             EvidenceRow("أساس العينة", report.sampleCountLabel)
+                            if (report.commentStatsLabel.isNotBlank()) {
+                                EvidenceRow("إحصاءات التعليقات وتصفية السبام", report.commentStatsLabel)
+                            }
                             if (!report.sourceUrl.isNullOrBlank()) {
                                 EvidenceRow("الرابط المصدر", report.sourceUrl)
                             }
                             EvidenceRow("ملاحظات المصادر", report.sourceNotes)
+                        }
+                    }
+
+                    if (report.relatedSources.isNotEmpty()) {
+                        item {
+                            RelatedSourcesSection(
+                                sources = report.relatedSources,
+                                onOpenUrl = { url ->
+                                    if (url.startsWith("https://") || url.startsWith("http://")) {
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                        }.onFailure {
+                                            Toast.makeText(context, "تعذّر فتح الرابط.", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                },
+                            )
                         }
                     }
 
@@ -870,5 +1094,291 @@ private fun EvidenceRow(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
+    }
+}
+
+@Composable
+private fun TelemetryPill(
+    label: String,
+    value: String,
+) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.secondary,
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmotionMeterRow(item: EmotionBreakdown) {
+    val pct = item.percentage.coerceIn(0, 100)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = item.emotion,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = "$pct%",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.secondary,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        LinearProgressIndicator(
+            progress = { pct / 100f },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp),
+            color = MaterialTheme.colorScheme.secondary,
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        )
+        if (item.note.isNotBlank()) {
+            Text(
+                text = item.note,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TimestampInsightRow(item: TimestampInsight) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = MaterialTheme.shapes.small,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(8.dp),
+            ) {
+                Text(
+                    text = item.timestamp,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "${item.topic} (${item.count})",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (item.sampleComment.isNotBlank()) {
+                    Text(
+                        text = item.sampleComment,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HighlightCommentItem(comment: HighlightComment) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = MaterialTheme.shapes.small,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(999.dp),
+                ) {
+                    Text(
+                        text = comment.tag.ifBlank { "تعليق بارز" },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (comment.likes > 0) {
+                        Text(
+                            text = "👍 ${comment.likes}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (comment.replies > 0) {
+                        Text(
+                            text = "💬 ${comment.replies}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            Text(
+                text = comment.text,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (comment.author.isNotBlank()) {
+                Text(
+                    text = comment.author,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RelatedSourcesSection(
+    sources: List<RelatedSourceItem>,
+    onOpenUrl: (String) -> Unit,
+) {
+    SectionCard(
+        title = "تغطية ونقاشات مستقلة مرتبطة",
+        icon = Icons.Rounded.Public,
+        iconTint = MaterialTheme.colorScheme.secondary,
+    ) {
+        Text(
+            text = "مصادر رسمية ومفتوحة (أخبار مستقلة، نقاشات مجتمعية، ومراجع معرفية) منفصلة تماماً عن تعليقات الرابط الأصلي.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            sources.forEachIndexed { idx, source ->
+                val canOpen = source.url.startsWith("https://") || source.url.startsWith("http://")
+                val badgeColors = when (source.sourceType.lowercase()) {
+                    "community" -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+                    "encyclopedia" -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+                    else -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+                }
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = MaterialTheme.shapes.small,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .then(
+                            if (canOpen) Modifier.clickable { onOpenUrl(source.url) } else Modifier
+                        )
+                        .testTag("related_source_item_$idx"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Text(
+                                text = source.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (canOpen) {
+                                Spacer(Modifier.width(8.dp))
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                    contentDescription = "فتح المصدر",
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Surface(
+                                color = badgeColors.first,
+                                shape = RoundedCornerShape(999.dp),
+                            ) {
+                                Text(
+                                    text = source.sourceTypeLabelAr(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = badgeColors.second,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                            if (source.country.isNotBlank()) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    shape = RoundedCornerShape(999.dp),
+                                ) {
+                                    Text(
+                                        text = source.country,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                            if (source.publisher.isNotBlank()) {
+                                Text(
+                                    text = source.publisher,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (source.publishedAt.isNotBlank()) {
+                                Text(
+                                    text = "• ${source.publishedAt.take(22)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

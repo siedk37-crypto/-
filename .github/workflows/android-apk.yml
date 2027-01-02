@@ -91,6 +91,17 @@ jobs:
       - name: Create CI-only debug keystore
         run: keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 
+      - name: Configure optional YouTube Data API secret
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: |
+          if [ -n "$YOUTUBE_API_KEY" ]; then
+            printf 'YOUTUBE_API_KEY=%s\n' "$YOUTUBE_API_KEY" > .env
+            echo "Configured optional YOUTUBE_API_KEY for CI build."
+          else
+            echo "YOUTUBE_API_KEY secret not set; CI build will use metadata-only fallback for YouTube URLs."
+          fi
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5
         with:
