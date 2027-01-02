@@ -380,6 +380,14 @@ private fun MarsedAppShell(
                                 repository = repository,
                                 onAuthSuccess = {
                                     currentUser = Firebase.auth.currentUser
+                                    // A report may have been generated before the user opened
+                                    // the archive. Save that active report after authentication.
+                                    if (currentUser != null && uiState.activeReport != null) {
+                                        viewModel.saveActiveReport(
+                                            repository = repository,
+                                            isSignedIn = true,
+                                        )
+                                    }
                                 },
                                 onAuthMessage = viewModel::showMessage,
                                 onOpenReport = viewModel::openSavedReport,
