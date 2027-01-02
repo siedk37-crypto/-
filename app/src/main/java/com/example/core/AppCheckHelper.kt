@@ -41,34 +41,33 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             null
         }
 
-        if (BuildConfig.DEBUG && debugToken != null) {
-            val persistenceKey = FirebaseApp.getInstance().persistenceKey
-            val prefs = context.getSharedPreferences(
-                "$DEBUG_STORE_PREFIX$persistenceKey",
-                Context.MODE_PRIVATE
-            )
-            // Synchronous commit() ensures the debug secret is persisted before provider initialization
-            prefs.edit()
-                .putString(DEBUG_SECRET_KEY, debugToken)
-                .commit()
-            Log.d(TAG, "App Check debug secret configured successfully.")
+        if (BuildConfig.DEBUG) {
+            if (debugToken != null) {
+                val persistenceKey = FirebaseApp.getInstance().persistenceKey
+                val prefs = context.getSharedPreferences(
+                    "$DEBUG_STORE_PREFIX$persistenceKey",
+                    Context.MODE_PRIVATE
+                )
+                // Persist an explicitly supplied, console-registered debug token before provider initialization.
+                check(prefs.edit().putString(DEBUG_SECRET_KEY, debugToken).commit()) {
+                    "Could not persist Firebase App Check debug token."
+                }
+                Log.d(TAG, "Registered App Check debug token supplied.")
+            }
 
+            // Debug APKs must always use the Debug provider. A reCAPTCHA site key is not a
+            // substitute for a registered Android debug token.
             FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                 DebugAppCheckProviderFactory.getInstance()
             )
-            Log.d(TAG, "DebugAppCheckProviderFactory installed.")
+            Log.d(TAG, "DebugAppCheckProviderFactory installed for debug build.")
         } else {
             val siteKey = resolveRecaptchaSiteKey(context)
             if (siteKey != null) {
                 FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                     RecaptchaAppCheckProviderFactory.getInstance(siteKey)
                 )
-                Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
-            } else if (BuildConfig.DEBUG) {
-                Log.w(TAG, "No debug token or real recaptcha_site_key found; falling back to DebugAppCheckProviderFactory.")
-                FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                    DebugAppCheckProviderFactory.getInstance()
-                )
+                Log.d(TAG, "RecaptchaAppCheckProviderFactory installed for release build.")
             } else {
                 Log.e(TAG, "recaptcha_site_key string resource not found or blank.")
             }
