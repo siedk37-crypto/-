@@ -81,7 +81,7 @@ class MarsedReportRepository(private val db: FirebaseFirestore) {
         )
     }
 
-    suspend fun saveReport(report: MarsedReport): Result<String> {
+    suspend fun saveReport(report: MarsedReport, stableDocumentId: String? = null): Result<String> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/reports"
         return try {
             val uid = requireUserId()
@@ -89,10 +89,15 @@ class MarsedReportRepository(private val db: FirebaseFirestore) {
             require(query.isNotEmpty()) { "نص البحث فارغ ولا يمكن حفظ التقرير." }
             val summary = report.summary.trim().ifBlank { "ملخص غير متاح" }.take(4000)
 
+            val safeDocumentId = stableDocumentId?.takeIf { it.isNotBlank() }?.also {
+                require(it.matches(Regex("[a-fA-F0-9-]{36}"))) {
+                    "معرّف التقرير المحلي غير صالح للمزامنة الآمنة."
+                }
+            }
             val docRef = db.collection("users")
                 .document(uid)
                 .collection("reports")
-                .document()
+                .document(safeDocumentId ?: db.collection("users").document(uid).collection("reports").document().id)
             docPath = docRef.path
 
             val rawPayload = mutableMapOf<String, Any?>(
