@@ -566,7 +566,10 @@ class MarsedAiService(
             AudienceIntent(
                 type = obj.optString("type", "سؤال يحتاج إجابة").take(120),
                 description = obj.optString("description").take(600),
-                count = if (commentsBundle == null) 0 else obj.optInt("count", 1).coerceIn(0, commentsBundle.fetchedCount),
+                count = minOf(
+                    obj.optInt("count", 1).coerceAtLeast(0),
+                    CommentEvidenceValidator.countMatchingComments(verifiedQuotes, sourceCommentTexts),
+                ),
                 priority = verifiedPriority.name,
                 recommendation = obj.optString("recommendation").take(600),
                 evidenceQuotes = verifiedQuotes,
