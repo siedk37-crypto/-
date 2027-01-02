@@ -62,6 +62,7 @@ jobs:
       - name: Build installable APK
         run: gradle --no-daemon :app:assembleDebug
 
+
       - name: Run unit tests
         id: unit_tests
         continue-on-error: true
@@ -86,7 +87,6 @@ jobs:
             git commit -m "Publish MARSED Android APK"
             git push
           fi
-
       - name: Report unit-test status
         if: steps.unit_tests.outcome == 'failure'
         run: echo "::warning::APK build succeeded, but one or more unit tests failed. Review the test logs separately."
