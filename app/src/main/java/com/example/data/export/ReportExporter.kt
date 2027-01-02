@@ -168,7 +168,7 @@ object ReportExporter {
         add(PdfBlock("الملخص التنفيذي", PdfTextStyle.HEADING, 3f))
         add(PdfBlock(report.summary, PdfTextStyle.BODY, 10f))
 
-        if (report.contentSummary.isNotBlank() || report.contentTopics.isNotEmpty() || report.contentKeyPoints.isNotEmpty()) {
+        if (report.contentBasis.isNotBlank() || report.contentSummary.isNotBlank() || report.contentTopics.isNotEmpty() || report.contentKeyPoints.isNotEmpty()) {
             add(PdfBlock("أولاً: تحليل المادة الأصلية", PdfTextStyle.HEADING, 3f))
             if (report.contentBasis.isNotBlank()) add(PdfBlock("أساس القراءة: ${report.contentBasis}", PdfTextStyle.MUTED, 5f))
             if (report.contentSummary.isNotBlank()) add(PdfBlock(report.contentSummary, PdfTextStyle.BODY, 6f))
