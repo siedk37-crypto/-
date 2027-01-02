@@ -560,6 +560,7 @@ private fun MarsedAppShell(
                                         messageText = text,
                                         repository = repository,
                                         isSignedIn = currentUser != null,
+                                        localStore = localReportStore,
                                     )
                                 },
                                 onCopiedToast = {

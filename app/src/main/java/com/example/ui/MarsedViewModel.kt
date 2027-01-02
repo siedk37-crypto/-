@@ -444,6 +444,7 @@ class MarsedViewModel(
         messageText: String,
         repository: MarsedReportRepository?,
         isSignedIn: Boolean,
+        localStore: LocalReportStore,
     ) {
         val trimmed = messageText.trim()
         val state = _uiState.value
@@ -464,6 +465,16 @@ class MarsedViewModel(
         }
 
         viewModelScope.launch {
+            // Persist the user's message immediately so a process death or network failure
+            // cannot silently discard the newest part of the conversation.
+            val localIdBeforeReply = _uiState.value.activeReportLocalId
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    localStore.save(report.copy(chatMessages = updatedWithUser), localIdBeforeReply)
+                }
+            }.onSuccess { savedLocalId ->
+                _uiState.update { it.copy(activeReportLocalId = savedLocalId) }
+            }.onFailure { Log.e(TAG, "Failed to persist user chat message locally", it) }
             try {
                 val fullReply = aiService.sendReportChatMessage(
                     report = report,
@@ -485,6 +496,14 @@ class MarsedViewModel(
                 }
 
                 val finalMessages = updatedWithUser + ReportChatMessage(role = "model", text = fullReply)
+                val localIdAfterReply = _uiState.value.activeReportLocalId
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        localStore.save(report.copy(chatMessages = finalMessages), localIdAfterReply)
+                    }
+                }.onSuccess { savedLocalId ->
+                    _uiState.update { it.copy(activeReportLocalId = savedLocalId) }
+                }.onFailure { Log.e(TAG, "Failed to persist assistant chat reply locally", it) }
                 _uiState.update {
                     it.copy(
                         chatMessages = finalMessages,
