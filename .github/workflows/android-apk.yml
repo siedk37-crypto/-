@@ -68,7 +68,7 @@ jobs:
           data = json.loads(path.read_text(encoding="utf-8"))
           project_id = data.get("project_info", {}).get("project_id")
           clients = data.get("client", [])
-          expected_project = "gen-lang-client-0445"
+          expected_project = "gen-lang-client-0445586163"
           expected = "com.aistudio.marsed.rqvtnk"
           if project_id != expected_project:
               raise SystemExit(
