@@ -302,6 +302,10 @@ class YouTubeEndToEndFlowTest {
                 """
                 {
                   "summary": "تحليل تعليقات YouTube الفعلية مع فصل الأخبار والمراجع.",
+                  "contentSummary": "الفيديو يختبر مدى السيارة الكهربائية وسرعة الشحن في القاهرة.",
+                  "contentTopics": ["مدى القيادة", "الشحن السريع"],
+                  "contentKeyPoints": ["اختبار عملي في القاهرة", "مقارنة كفاءة الشحن"],
+                  "contentBasis": "عنوان ووصف الفيديو وتفريغ ترجمة عامة متاح.",
                   "sentimentPositive": 50,
                   "sentimentNeutral": 30,
                   "sentimentNegative": 20,
@@ -370,6 +374,9 @@ class YouTubeEndToEndFlowTest {
         assertEquals("yt_report_001", restored.id)
         assertEquals(SourceMode.YOUTUBE_COMMENTS, restored.sourceModeEnum())
         assertEquals("https://www.youtube.com/watch?v=fNcqwgIhTHs", restored.sourceUrl)
+        assertEquals("الفيديو يختبر مدى السيارة الكهربائية وسرعة الشحن في القاهرة.", restored.contentSummary)
+        assertEquals(listOf("مدى القيادة", "الشحن السريع"), restored.contentTopics)
+        assertEquals(2, restored.contentKeyPoints.size)
         assertEquals(2, restored.fetchedCommentsCount)
         assertEquals(2, restored.filteredSpamCount)
         assertEquals(listOf("مصر", "السعودية"), restored.countries)
