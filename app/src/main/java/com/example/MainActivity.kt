@@ -82,18 +82,33 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Keep the previous fatal startup exception so it can be shown on the next launch.
+        // Persist fatal exceptions and show any previous crash in a native Android dialog
+        // before Compose/ViewModel startup, so the diagnostic screen itself cannot crash first.
         val crashFile = File(filesDir, "marsed-startup-crash.txt")
         val previousCrash = runCatching { crashFile.takeIf { it.exists() }?.readText() }.getOrNull()
         val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             runCatching {
                 crashFile.writeText(
-                    "MARSED startup crash\nThread: ${thread.name}\n" +
+                    "MARSED startup crash\\nThread: ${thread.name}\\n" +
                         error.stackTraceToString().take(24000)
                 )
             }
             previousHandler?.uncaughtException(thread, error)
+        }
+
+        if (!previousCrash.isNullOrBlank()) {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("سجل تعطل MARSED السابق")
+                .setMessage(previousCrash.take(12000))
+                .setCancelable(false)
+                .setPositiveButton("إغلاق") { dialog, _ ->
+                    runCatching { crashFile.delete() }
+                    dialog.dismiss()
+                    recreate()
+                }
+                .show()
+            return
         }
 
         // STEP 1: Configure Firebase App Check with launch intent before UI, ViewModels, or Firebase ops
@@ -102,7 +117,6 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         setContent {
-            var startupCrash by remember { mutableStateOf(previousCrash) }
             val marsedViewModel: MarsedViewModel = viewModel()
             val uiState by marsedViewModel.uiState.collectAsStateWithLifecycle()
             val systemDark = isSystemInDarkTheme()
@@ -114,24 +128,6 @@ class MainActivity : ComponentActivity() {
                     uiState = uiState,
                     isDarkTheme = effectiveDark,
                 )
-                if (!startupCrash.isNullOrBlank()) {
-                    AlertDialog(
-                        onDismissRequest = {
-                            startupCrash = null
-                            runCatching { crashFile.delete() }
-                        },
-                        title = { Text("سجل تعطل سابق للتطبيق") },
-                        text = { Text(startupCrash!!.take(12000)) },
-                        confirmButton = {
-                            TextButton(onClick = {
-                                startupCrash = null
-                                runCatching { crashFile.delete() }
-                            }) {
-                                Text("إغلاق")
-                            }
-                        },
-                    )
-                }
             }
         }
     }
