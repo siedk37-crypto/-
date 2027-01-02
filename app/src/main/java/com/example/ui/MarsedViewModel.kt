@@ -343,6 +343,20 @@ class MarsedViewModel(
         }
     }
 
+    fun openLocalReport(stored: LocalReportStore.StoredReport) {
+        _uiState.update {
+            it.copy(
+                activeReport = stored.report,
+                activeReportSavedId = stored.report.id.takeIf { id -> id.isNotBlank() },
+                activeReportLocalId = stored.localId,
+                chatMessages = stored.report.chatMessages,
+                chatStreamingText = null,
+                chatError = null,
+                activeTab = MarsedTab.REPORT,
+            )
+        }
+    }
+
     fun openSavedReport(report: MarsedReport) {
         _uiState.update {
             it.copy(
