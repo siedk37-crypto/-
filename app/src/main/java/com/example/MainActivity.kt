@@ -61,6 +61,7 @@ import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
+import com.example.core.AppCheckInitState
 import com.example.core.attemptAutoSignIn
 import com.example.core.configureAppCheck
 import com.example.data.repository.MarsedReportRepository
@@ -90,7 +91,7 @@ class MainActivity : ComponentActivity() {
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             runCatching {
                 crashFile.writeText(
-                    "MARSED startup crash\\nThread: ${thread.name}\\n" +
+                    "MARSED startup crash\nThread: ${thread.name}\n" +
                         error.stackTraceToString().take(24000)
                 )
             }
@@ -112,9 +113,7 @@ class MainActivity : ComponentActivity() {
         }
 
         // STEP 1: Configure Firebase App Check with launch intent before UI, ViewModels, or Firebase ops
-        configureAppCheck(this, intent)
-
-        // Debug token registration is handled in Firebase Console; never expose it in the app UI.
+        val appCheckInitState = configureAppCheck(this, intent)
 
         enableEdgeToEdge()
 
@@ -123,6 +122,10 @@ class MainActivity : ComponentActivity() {
             val uiState by marsedViewModel.uiState.collectAsStateWithLifecycle()
             val systemDark = isSystemInDarkTheme()
             val effectiveDark = uiState.darkThemeOverride ?: systemDark
+
+            LaunchedEffect(appCheckInitState) {
+                marsedViewModel.reportAppCheckInitState(appCheckInitState)
+            }
 
             MarsedTheme(darkTheme = effectiveDark) {
                 MarsedAppShell(

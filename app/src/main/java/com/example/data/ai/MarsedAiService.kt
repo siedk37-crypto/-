@@ -1,6 +1,12 @@
 package com.example.data.ai
 
 import android.util.Log
+import com.example.core.AppCheckInitState
+import com.example.core.AppCheckManager
+import com.example.core.AppCheckTokenResult
+import com.example.core.AppCheckVerificationException
+import com.example.core.isAppCheckRelatedError
+import com.example.core.verifyAppCheckToken
 import com.example.data.model.AudienceIntent
 import com.example.data.model.CountryComparison
 import com.example.data.model.IntentPriority
@@ -113,7 +119,13 @@ private val marsedReportSchema = Schema.obj(
     )
 )
 
-class MarsedAiService {
+class MarsedAiService(
+    private val appCheckVerifier: suspend () -> AppCheckTokenResult = {
+        verifyAppCheckToken(forceRefresh = false)
+    },
+    private val reportGeneratorOverride: (suspend (String) -> String)? = null,
+    private val chatGeneratorOverride: (suspend (MarsedReport, List<ReportChatMessage>, String, (String) -> Unit) -> String)? = null,
+) {
     private val systemPrompt = content {
         text(
             """
@@ -193,7 +205,52 @@ class MarsedAiService {
         )
     }
 
+    private suspend fun requireValidAppCheckToken(): AppCheckTokenResult.Success {
+        return when (val result = appCheckVerifier()) {
+            is AppCheckTokenResult.Success -> result
+            is AppCheckTokenResult.Failure -> {
+                throw AppCheckVerificationException(
+                    stage = result.stage,
+                    diagnosticSummary = result.reason,
+                    cause = result.cause,
+                )
+            }
+        }
+    }
+
+    private fun wrapIfAppCheckError(
+        error: Exception,
+        preflight: AppCheckTokenResult.Success,
+    ): Exception {
+        if (error is AppCheckVerificationException) return error
+        if (!isAppCheckRelatedError(error)) return error
+        val initState = AppCheckManager.initState.value as? AppCheckInitState.Initialized
+        val summary = AppCheckManager.buildFailureMessage(
+            stage = "ai_backend_rejected",
+            rawReason = error.message,
+            provider = initState?.provider ?: preflight.provider,
+            isDebugBuild = initState?.isDebugBuild ?: preflight.isDebugBuild,
+            hasPersistedDebugSecret = initState?.hasPersistedDebugSecret ?: preflight.hasPersistedDebugSecret,
+        )
+        Log.e(
+            TAG,
+            "Firebase AI request rejected by App Check: " +
+                "provider=${(initState?.provider ?: preflight.provider).label}, " +
+                "isDebugBuild=${initState?.isDebugBuild ?: preflight.isDebugBuild}, " +
+                "hasPersistedSecret=${initState?.hasPersistedDebugSecret ?: preflight.hasPersistedDebugSecret}",
+            error,
+        )
+        return AppCheckVerificationException(
+            stage = "ai_backend_rejected",
+            diagnosticSummary = summary,
+            cause = error,
+        )
+    }
+
     private fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is AppCheckVerificationException || isAppCheckRelatedError(e)) {
+            return false
+        }
         if (e is RequestTimeoutException || e is QuotaExceededException) {
             return true
         }
@@ -272,18 +329,32 @@ class MarsedAiService {
             appendLine("قدّم التقرير الكامل وفق المخطط المطلوب JSON.")
         }
 
-        val jsonString = runWithFallback(
-            primary = primaryReportModel,
-            fallback = fallbackReportModel,
-        ) { model ->
-            val buffer = StringBuilder()
-            model.generateContentStream(promptText).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    buffer.append(delta)
+        // Verify App Check initialization and token fetch safely BEFORE invoking Firebase AI.
+        val preflight = requireValidAppCheckToken()
+
+        val jsonString = try {
+            val override = reportGeneratorOverride
+            if (override != null) {
+                override(promptText)
+            } else {
+                runWithFallback(
+                    primary = primaryReportModel,
+                    fallback = fallbackReportModel,
+                ) { model ->
+                    val buffer = StringBuilder()
+                    model.generateContentStream(promptText).collect { chunk ->
+                        val delta = chunk.text
+                        if (!delta.isNullOrEmpty()) {
+                            buffer.append(delta)
+                        }
+                    }
+                    buffer.toString()
                 }
             }
-            buffer.toString()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw wrapIfAppCheckError(e, preflight)
         }
 
         if (jsonString.isBlank()) {
@@ -334,20 +405,34 @@ class MarsedAiService {
             }
         }
 
-        return runWithFallback(
-            primary = primaryChatModel,
-            fallback = fallbackChatModel,
-        ) { model ->
-            val chat = model.startChat(history = chatHistory)
-            val accumulated = StringBuilder()
-            chat.sendMessageStream(userMessage).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    accumulated.append(delta)
-                    onStreamingDelta(accumulated.toString())
+        // Verify App Check initialization and token fetch safely BEFORE invoking Firebase AI chat.
+        val preflight = requireValidAppCheckToken()
+
+        return try {
+            val override = chatGeneratorOverride
+            if (override != null) {
+                override(report, history, userMessage, onStreamingDelta)
+            } else {
+                runWithFallback(
+                    primary = primaryChatModel,
+                    fallback = fallbackChatModel,
+                ) { model ->
+                    val chat = model.startChat(history = chatHistory)
+                    val accumulated = StringBuilder()
+                    chat.sendMessageStream(userMessage).collect { chunk ->
+                        val delta = chunk.text
+                        if (!delta.isNullOrEmpty()) {
+                            accumulated.append(delta)
+                            onStreamingDelta(accumulated.toString())
+                        }
+                    }
+                    accumulated.toString()
                 }
             }
-            accumulated.toString()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw wrapIfAppCheckError(e, preflight)
         }
     }
 

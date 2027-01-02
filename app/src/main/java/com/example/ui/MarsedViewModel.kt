@@ -3,6 +3,8 @@ package com.example.ui
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.AppCheckInitState
+import com.example.core.AppCheckManager
 import com.example.data.ai.MarsedAiService
 import com.example.data.model.MarsedCatalog
 import com.example.data.model.MarsedReport
@@ -154,6 +156,33 @@ class MarsedViewModel(
 
     fun clearAnalysisError() {
         _uiState.update { it.copy(analysisState = AnalysisState.Idle) }
+    }
+
+    fun reportAppCheckInitState(state: AppCheckInitState) {
+        when (state) {
+            is AppCheckInitState.Failed -> {
+                val message = AppCheckManager.buildFailureMessage(
+                    stage = state.stage,
+                    rawReason = state.reason,
+                    provider = null,
+                    isDebugBuild = com.example.BuildConfig.DEBUG,
+                    hasPersistedDebugSecret = false,
+                )
+                _uiState.update { current ->
+                    if (current.analysisState is AnalysisState.Idle || current.analysisState is AnalysisState.Error) {
+                        current.copy(analysisState = AnalysisState.Error(message))
+                    } else {
+                        current
+                    }
+                }
+            }
+            is AppCheckInitState.Initialized -> {
+                // Do not overwrite unrelated validation/network errors.
+            }
+            AppCheckInitState.Uninitialized -> {
+                // Wait for initialization from MainActivity.onCreate.
+            }
+        }
     }
 
     fun runAnalysis() {
