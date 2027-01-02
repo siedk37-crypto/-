@@ -25,6 +25,10 @@ function validReportPayload(userId, overrides = {}) {
     sourceMode: "USER_COMMENTS",
     countries: ["مصر", "السعودية"],
     summary: "نقاش متوازن يبرز الحماس للتوفير مقابل القلق من البنية التحتية للشحن.",
+    contentSummary: "المادة تشرح واقع السيارات الكهربائية وتكلفة تشغيلها.",
+    contentTopics: ["مدى القيادة", "تكلفة الشحن"],
+    contentKeyPoints: ["البنية التحتية تؤثر في الاستخدام", "تكلفة التشغيل تختلف حسب المنطقة"],
+    contentBasis: "تمت قراءة نص المقال الأصلي؛ لا يوجد تفريغ فيديو.",
     sentimentPositive: 46,
     sentimentNeutral: 24,
     sentimentNegative: 30,
@@ -177,6 +181,28 @@ test("Rejects @DocumentId id field, ghost field, future timestamp, and invalid m
     reports
       .doc("rep_pct")
       .set(validReportPayload(ALICE_UID, { sentimentPositive: 150 }))
+  );
+});
+
+
+test("Rejects invalid original-content analysis fields", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const reports = aliceDb.collection("users").doc(ALICE_UID).collection("reports");
+
+  await assertFails(
+    reports.doc("rep_content_type").set(
+      validReportPayload(ALICE_UID, { contentSummary: 42 })
+    )
+  );
+  await assertFails(
+    reports.doc("rep_content_topics").set(
+      validReportPayload(ALICE_UID, { contentTopics: "not-a-list" })
+    )
+  );
+  await assertFails(
+    reports.doc("rep_content_limit").set(
+      validReportPayload(ALICE_UID, { contentKeyPoints: Array(13).fill("نقطة") })
+    )
   );
 });
 
