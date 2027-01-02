@@ -167,7 +167,7 @@ fun MarsedSourceBadge(
             semantic.onSupportContainer,
             Icons.Rounded.VerifiedUser,
         )
-        SourceMode.URL_FETCHED -> Triple(
+        SourceMode.URL_FETCHED, SourceMode.YOUTUBE_COMMENTS -> Triple(
             MaterialTheme.colorScheme.secondaryContainer,
             MaterialTheme.colorScheme.onSecondaryContainer,
             Icons.Rounded.Link,
