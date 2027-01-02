@@ -1,0 +1,24 @@
+package com.example
+
+import com.example.data.analytics.CommentEvidenceValidator
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class CommentEvidenceValidatorTest {
+    @Test
+    fun filtersOutQuotesNotPresentInCollectedComments() {
+        val result = CommentEvidenceValidator.filterVerifiedQuotes(
+            candidates = listOf("ما اسم الفيلم؟", "الفيلم رائع جداً", "مثال نمطي: الفيلم"),
+            sourceComments = listOf("لو سمحت ما اسم الفيلم؟")
+        )
+        assertEquals(listOf("ما اسم الفيلم؟"), result)
+    }
+
+    @Test
+    fun returnsNoQuotesWhenThereAreNoSourceComments() {
+        assertEquals(
+            emptyList<String>(),
+            CommentEvidenceValidator.filterVerifiedQuotes(listOf("مثال نمطي: سؤال"), emptyList())
+        )
+    }
+}
