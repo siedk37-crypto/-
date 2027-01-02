@@ -17,19 +17,24 @@ data class DecisionAssessment(
 object AudienceDecisionEngine {
     fun assess(report: MarsedReport): DecisionAssessment {
         val directSample = report.fetchedCommentsCount.coerceAtLeast(0)
-        val strongestIntent = report.intents.maxWithOrNull(
+        val strongestIntent = report.intents
+            .filter {
+                it.priorityEnum() == IntentPriority.HIGH &&
+                    it.count > 0 &&
+                    it.evidenceQuotes.any(String::isNotBlank)
+            }
+            .maxWithOrNull(
             compareBy<com.example.data.model.AudienceIntent> {
                 when (it.priorityEnum()) { IntentPriority.HIGH -> 3; IntentPriority.MEDIUM -> 2; IntentPriority.LOW -> 1 }
             }.thenBy { it.count }
         )
         val confidence = report.confidenceScore.coerceIn(0, 100)
-        val hasDirectEvidence = directSample > 0 || report.sourceModeEnum().name == "USER_COMMENTS"
         val recommendation: String
         val rationale: String
         val priority: String
         val alternatives = mutableListOf<String>()
         when {
-            confidence < 45 || (!hasDirectEvidence && report.intents.isEmpty()) -> {
+            confidence < 45 || directSample == 0 -> {
                 recommendation = "لا تتخذ قراراً تنفيذياً نهائياً الآن؛ اجمع أدلة مباشرة إضافية أولاً."
                 rationale = "الأدلة الحالية أو درجة الثقة لا تكفيان لتبرير تدخل واسع."
                 priority = "أولوية التحقق"
@@ -45,7 +50,7 @@ object AudienceDecisionEngine {
             }
             strongestIntent != null && strongestIntent.priorityEnum() == IntentPriority.HIGH -> {
                 recommendation = strongestIntent.recommendation.ifBlank { "اختبر استجابة محدودة لنية الجمهور ذات الأولوية العالية: " + strongestIntent.type + "." }
-                rationale = "توجد نية مصنفة عالية الأولوية وتكرارها " + strongestIntent.count + " في مخرجات التحليل."
+                rationale = "توجد نية مصنفة عالية الأولوية مدعومة بـ " + strongestIntent.count + " تعليقاً مباشراً مطابقاً للاقتباسات."
                 priority = "مرتفعة"
                 alternatives += "تنفيذ تجربة محدودة قبل اعتماد التغيير على نطاق واسع."
                 alternatives += "مقارنة الاستجابة بين شرائح أو مصادر مختلفة."
@@ -63,16 +68,13 @@ object AudienceDecisionEngine {
                 alternatives += "اختبار رسالتين أو إجراءين ومقارنة الاستجابة."
             }
         }
+        val verifiedQuoteCount = report.intents.flatMap { it.evidenceQuotes }
+            .map { it.trim() }.filter { it.isNotEmpty() }.distinct().size
         val evidenceLabel = when {
-            directSample >= 100 -> "عينة تعليقات مباشرة: " + directSample
-            directSample > 0 -> "عينة مباشرة محدودة: " + directSample
+            directSample > 0 -> "تعليقات مباشرة مجلوبة: $directSample | اقتباسات مطابقة: $verifiedQuoteCount"
             else -> "لا يوجد عدد مثبت لتعليقات مباشرة في التقرير"
         }
-        val confidenceLabel = when {
-            confidence >= 75 -> "مرتفعة نسبياً (" + confidence + "%)"
-            confidence >= 50 -> "متوسطة (" + confidence + "%)"
-            else -> "منخفضة (" + confidence + "%)"
-        }
+        val confidenceLabel = "تقدير النموذج غير معاير إحصائياً: $confidence%"
         return DecisionAssessment(
             recommendation, rationale, confidenceLabel, evidenceLabel, priority, alternatives,
             "هذه توصية مساعدة وليست قراراً آلياً. التعليقات المنشورة لا تمثل بالضرورة جميع الجمهور، ويجب مراجعة جودة العينة والسياق والتكلفة قبل التنفيذ."

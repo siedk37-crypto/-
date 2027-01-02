@@ -124,7 +124,7 @@ class ArchiveFilterAndPlaybookTest {
         )
 
         val playbook = ActionPlaybookBuilder.build(report)
-        assertTrue(playbook.executiveHeadline.contains("مؤشر معارضة مرتفع"))
+        assertTrue(playbook.executiveHeadline.contains("مؤشر معارضة تقديري مرتفع"))
         assertEquals("نية شراء", playbook.items.first().title)
         assertTrue(playbook.items.first().isHighPriority)
         assertTrue(playbook.shareableText.contains("خطة الاستجابة العملية"))

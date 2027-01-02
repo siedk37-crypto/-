@@ -81,9 +81,9 @@ object ActionPlaybookBuilder {
 
         val headline = when {
             report.sentimentNegative >= 50 ->
-                "مؤشر معارضة مرتفع (${report.sentimentNegative}%) — يُنصح بمعالجة الاعتراضات والأسئلة المعلّقة أولاً."
+                "مؤشر معارضة تقديري مرتفع (${report.sentimentNegative}%) — يُنصح بمراجعة الاعتراضات والأسئلة المعلّقة أولاً."
             report.sentimentPositive >= 55 ->
-                "توجه إيجابي قوي (${report.sentimentPositive}%) — فرصة مناسبة لتعزيز المحتوى التفاعلي وتلبية طلبات الجمهور."
+                "مؤشر إيجابي تقديري (${report.sentimentPositive}%) — فرصة لاختبار تعزيز المحتوى التفاعلي وتلبية طلبات الجمهور."
             else ->
                 "نقاش متوازن أو متباين — ركّز على توضيح الأسئلة المتكررة والاستجابة للنوايا ذات الأولوية العالية."
         }
