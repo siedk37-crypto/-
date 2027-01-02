@@ -88,8 +88,19 @@ jobs:
           print("Firebase config validated for the MARSED Android application.")
           PY
 
-      - name: Create CI-only debug keystore
-        run: keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+      - name: Configure stable Android debug signing key
+        env:
+          MARSED_DEBUG_KEYSTORE_BASE64: ${{ secrets.MARSED_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$MARSED_DEBUG_KEYSTORE_BASE64" ]; then
+            printf '%s' "$MARSED_DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore
+            echo "Using the stable MARSED CI debug keystore."
+          else
+            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            echo "::warning::MARSED_DEBUG_KEYSTORE_BASE64 is not configured; this build uses a temporary signing key and Google Sign-In may fail until a stable key fingerprint is registered."
+          fi
+          echo "Android debug signing certificate fingerprints:"
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E 'SHA1:|SHA256:'
 
       - name: Configure optional YouTube Data API secret
         env:
