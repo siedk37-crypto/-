@@ -35,6 +35,7 @@ enum class MarsedTab {
     REPORT,
     CHAT,
     ARCHIVE,
+    ACCOUNT,
 }
 
 sealed interface AnalysisState {

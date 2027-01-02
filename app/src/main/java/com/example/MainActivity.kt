@@ -19,11 +19,13 @@ import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -71,6 +73,7 @@ import com.example.ui.MarsedTab
 import com.example.ui.MarsedUiState
 import com.example.ui.MarsedViewModel
 import com.example.ui.components.GoogleSignInButton
+import com.example.ui.screens.AccountScreen
 import com.example.ui.screens.ArchiveScreen
 import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.ReportChatScreen
@@ -177,6 +180,13 @@ private val marsedDestinations = listOf(
         unselectedIcon = Icons.Outlined.Bookmarks,
         testTag = "nav_archive",
     ),
+    NavDestination(
+        tab = MarsedTab.ACCOUNT,
+        labelRes = R.string.nav_account,
+        selectedIcon = Icons.Rounded.Person,
+        unselectedIcon = Icons.Outlined.PersonOutline,
+        testTag = "nav_account",
+    ),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -246,6 +256,7 @@ private fun MarsedAppShell(
                                 MarsedTab.REPORT -> "تقرير الرأي العام"
                                 MarsedTab.CHAT -> stringResource(R.string.chat_title)
                                 MarsedTab.ARCHIVE -> stringResource(R.string.archive_title)
+                                MarsedTab.ACCOUNT -> stringResource(R.string.account_title)
                             },
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
@@ -374,12 +385,27 @@ private fun MarsedAppShell(
                             onGoToDiscover = { viewModel.selectTab(MarsedTab.DISCOVER) },
                         )
 
+                        MarsedTab.ACCOUNT -> AccountScreen(
+                            currentUser = currentUser,
+                            onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+                            onAuthMessage = viewModel::showMessage,
+                            onOpenArchive = { viewModel.selectTab(MarsedTab.ARCHIVE) },
+                        )
+
                         MarsedTab.ARCHIVE -> key(currentUser?.uid ?: "signed_out") {
                             ArchiveScreen(
                                 currentUser = currentUser,
                                 repository = repository,
                                 onAuthSuccess = {
                                     currentUser = Firebase.auth.currentUser
+                                    // A report may have been generated before the user opened
+                                    // the archive. Save that active report after authentication.
+                                    if (currentUser != null && uiState.activeReport != null) {
+                                        viewModel.saveActiveReport(
+                                            repository = repository,
+                                            isSignedIn = true,
+                                        )
+                                    }
                                 },
                                 onAuthMessage = viewModel::showMessage,
                                 onOpenReport = viewModel::openSavedReport,
