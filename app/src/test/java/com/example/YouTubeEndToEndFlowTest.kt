@@ -383,4 +383,14 @@ class YouTubeEndToEndFlowTest {
         assertEquals(2, restored.chatMessages.size)
         assertTrue(restored.pinned)
     }
+    @Test
+    fun parseCaptionXml_extractsReadableTranscriptAndDecodesEntities() {
+        val xml = """<?xml version="1.0"?><transcript>
+            <text start="0" dur="2">أهلاً بكم في التجربة</text>
+            <text start="2" dur="3">نقارن بين المدى &amp; تكلفة الشحن</text>
+        </transcript>"""
+        val parsed = UrlContentFetcher(youtubeApiKey = "").parseCaptionXml(xml)
+        assertEquals("أهلاً بكم في التجربة نقارن بين المدى & تكلفة الشحن", parsed)
+    }
+
 }
