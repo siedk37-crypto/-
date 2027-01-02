@@ -53,6 +53,20 @@ class LocalReportStore(context: Context) {
     }
 
     @Synchronized
+    fun loadAll(): List<StoredReport> {
+        if (!directory.exists()) return emptyList()
+        return directory.listFiles { candidate -> candidate.isFile && candidate.name.endsWith(".json") }
+            ?.sortedByDescending { it.lastModified() }
+            ?.mapNotNull { file ->
+                runCatching {
+                    val localId = file.name.removeSuffix(".json")
+                    val report = adapter.fromJson(file.readText(Charsets.UTF_8)) ?: return@runCatching null
+                    StoredReport(localId, report)
+                }.getOrNull()
+            }.orEmpty()
+    }
+
+    @Synchronized
     fun loadLatest(): StoredReport? {
         if (!directory.exists()) return null
         val preferredId = latestFile.takeIf { it.isFile }?.readText(Charsets.UTF_8)?.trim()
