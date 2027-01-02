@@ -456,12 +456,8 @@ fun ReportScreen(
                                                     val csvFile = withContext(Dispatchers.IO) {
                                                         ReportExporter.exportCsvFile(context, report)
                                                     }
-                                                    ReportExporter.shareFile(
-                                                        context = context,
-                                                        file = csvFile,
-                                                        mimeType = "text/csv",
-                                                        chooserTitle = "مشاركة تقرير CSV",
-                                                    )
+                                                    pendingDownload = csvFile.readBytes()
+                                                    downloadLauncher.launch("MARSED_report.csv")
                                                 }.onFailure {
                                                     Toast.makeText(context, "تعذّر تصدير ملف CSV.", Toast.LENGTH_SHORT).show()
                                                 }
