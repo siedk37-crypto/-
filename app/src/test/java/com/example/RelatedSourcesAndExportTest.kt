@@ -25,6 +25,26 @@ import org.robolectric.annotation.Config
 class RelatedSourcesAndExportTest {
 
     @Test
+    fun filterRelevantSources_dropsLexicalFalsePositivesForGenericArabicTitles() {
+        val fetcher = RelatedSourcesFetcher()
+        val unrelated = listOf(
+            RelatedSourceItem(title = "خانية القبيلة الذهبية", sourceType = "encyclopedia"),
+            RelatedSourceItem(title = "حد الرجم في الإسلام", sourceType = "encyclopedia"),
+        )
+
+        assertTrue(fetcher.filterRelevantSources("حد عنده الجواب", unrelated).isEmpty())
+
+        val relevant = listOf(
+            RelatedSourceItem(title = "سلوك الخيول وعلاقتها بالإنسان", sourceType = "encyclopedia"),
+            RelatedSourceItem(title = "تاريخ المدن القديمة", sourceType = "encyclopedia"),
+        )
+        assertEquals(
+            listOf("سلوك الخيول وعلاقتها بالإنسان"),
+            fetcher.filterRelevantSources("سلوك الخيول", relevant).map { it.title },
+        )
+    }
+
+    @Test
     fun localeForCountry_mapsSupportedMarketsAndNeverFallsBackToUs() {
         val fetcher = RelatedSourcesFetcher()
         assertEquals("EG:ar", fetcher.localeForCountry("مصر")?.ceid)
@@ -375,6 +395,69 @@ class RelatedSourcesAndExportTest {
         assertTrue(report.contentTopics.isEmpty())
         assertTrue(report.contentKeyPoints.isEmpty())
         assertTrue(report.contentBasis.contains("لم يتم جلب نص"))
+    }
+
+
+    @Test
+    fun aiService_doesNotInventOriginalVideoContentFromTitleAndCommentsOnly() = runBlocking {
+        val fakeJson = """
+            {
+              "summary": "تفاعل الجمهور مع الفكرة",
+              "contentSummary": "تفاصيل عن حصان لا تظهر في المصدر.",
+              "contentTopics": ["سلوك الحصان"],
+              "contentKeyPoints": ["نقطة غير موثقة"],
+              "contentVsCommentsSummary": "مقارنة غير مدعومة",
+              "sentimentPositive": 40,
+              "sentimentNeutral": 40,
+              "sentimentNegative": 20,
+              "confidenceScore": 65,
+              "sampleCountLabel": "31 تعليقاً",
+              "intents": [],
+              "proArguments": [],
+              "conArguments": [],
+              "unansweredQuestions": [],
+              "unexpectedInsights": [],
+              "expandedKeywords": [],
+              "countryComparisons": [],
+              "dialectAndSarcasmNote": "",
+              "emotions": [],
+              "timestampInsights": [],
+              "limitations": "لا يوجد تفريغ للفيديو.",
+              "sourceNotes": "عنوان وتعليقات فقط."
+            }
+        """.trimIndent()
+        val aiService = MarsedAiService(
+            appCheckVerifier = {
+                AppCheckTokenResult.Success(
+                    provider = AppCheckProviderType.DEBUG,
+                    isDebugBuild = true,
+                    expireTimeMillis = System.currentTimeMillis() + 3_600_000L,
+                    hasPersistedDebugSecret = true,
+                )
+            },
+            reportGeneratorOverride = { fakeJson },
+        )
+
+        val report = aiService.analyzeOpinion(
+            query = "حد عنده الجواب",
+            queryMode = QueryMode.URL,
+            countries = listOf("مصر"),
+            userComments = "الحصان لا يهرب بسبب الاعتياد.",
+            fetchedUrlTitle = "حد عنده الجواب",
+            fetchedUrlExcerpt = """
+                المنصة: YouTube
+                عنوان الفيديو: حد عنده الجواب
+                اسم القناة: شاي وقهوة
+                حالة التفريغ: لم يتوفر مسار ترجمة/تفريغ عام قابل للقراءة.
+            """.trimIndent(),
+            sourceUrl = "https://youtu.be/test1234567",
+        )
+
+        assertTrue(report.contentSummary.isBlank())
+        assertTrue(report.contentTopics.isEmpty())
+        assertTrue(report.contentKeyPoints.isEmpty())
+        assertTrue(report.contentVsCommentsSummary.isBlank())
+        assertTrue(report.summary.contains("تفاعل الجمهور"))
     }
 
 }

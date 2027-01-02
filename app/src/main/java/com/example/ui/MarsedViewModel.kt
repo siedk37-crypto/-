@@ -287,7 +287,10 @@ class MarsedViewModel(
                     if (mode == QueryMode.URL && fetchedTitle.isNullOrBlank()) {
                         emptyList()
                     } else {
-                        relatedSourcesFetcher.fetchAllOpenSources(newsQuery, countries)
+                        relatedSourcesFetcher.filterRelevantSources(
+                            query = newsQuery,
+                            sources = relatedSourcesFetcher.fetchAllOpenSources(newsQuery, countries),
+                        )
                     }
                 } catch (e: CancellationException) {
                     throw e
