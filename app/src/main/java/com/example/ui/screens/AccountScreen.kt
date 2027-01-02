@@ -243,6 +243,29 @@ fun AccountScreen(
                 }
             }
 
+            if (currentUser != null) {
+                Card(
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth().testTag("account_signed_in_details"),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text("بيانات الحساب", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(currentUser.displayName?.takeIf { it.isNotBlank() } ?: "مستخدم MARSED")
+                        Text(currentUser.email ?: "لا يوجد بريد إلكتروني", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            text = if (currentUser.isEmailVerified) "البريد الإلكتروني موثّق" else "حالة توثيق البريد تعتمد على مزوّد تسجيل الدخول",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
             // 4. Organized Quick Services Hub (2x2 Grid)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 MarsedSectionHeader(
