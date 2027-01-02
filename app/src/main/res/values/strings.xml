@@ -8,6 +8,8 @@
     <string name="nav_report">التقرير</string>
     <string name="nav_chat">محادثة</string>
     <string name="nav_archive">الأرشيف</string>
+    <string name="nav_account">حسابي</string>
+    <string name="account_title">حساب المستخدم</string>
 
     <string name="mode_topic">موضوع</string>
     <string name="mode_question">سؤال</string>
