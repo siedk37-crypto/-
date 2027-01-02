@@ -72,6 +72,43 @@ class RelatedSourcesFetcher(
             .filter { it.isNotEmpty() && localeForCountry(it) == null }
             .distinct()
 
+    /**
+     * Keep external references only when their titles contain at least one meaningful
+     * topic term from the user's query. Search engines often return lexical false positives
+     * for short Arabic titles (for example, "حد عنده الجواب"); those must not be
+     * presented as independent evidence merely because an upstream search returned them.
+     */
+    fun filterRelevantSources(
+        query: String,
+        sources: List<RelatedSourceItem>,
+    ): List<RelatedSourceItem> {
+        val queryTerms = meaningfulTerms(query)
+        if (queryTerms.isEmpty()) return emptyList()
+        return sources.filter { source ->
+            meaningfulTerms(source.title).any { it in queryTerms }
+        }
+    }
+
+    private fun meaningfulTerms(value: String): Set<String> {
+        val stopWords = setOf(
+            "حد", "عنده", "عند", "هل", "ما", "ماذا", "كيف", "لماذا", "من", "في", "على",
+            "عن", "الى", "إلى", "مع", "هذا", "هذه", "ذلك", "تلك", "هو", "هي", "كان",
+            "كانت", "الفيديو", "فيديو", "المقطع", "المحتوى", "قناة", "يوتيوب", "youtube",
+            "the", "and", "for", "with", "from", "about"
+        )
+        val normalized = value.lowercase()
+            .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
+            .replace('أ', 'ا')
+            .replace('إ', 'ا')
+            .replace('آ', 'ا')
+            .replace('ى', 'ي')
+        return Regex("[\\p{L}\\p{N}]{3,}")
+            .findAll(normalized)
+            .map { it.value.removePrefix("ال") }
+            .filter { it.length >= 3 && it !in stopWords }
+            .toSet()
+    }
+
     suspend fun fetchIndependentNews(
         query: String,
         countries: List<String>,
