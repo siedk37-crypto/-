@@ -8,6 +8,7 @@ import com.example.core.AppCheckManager
 import com.example.core.AppCheckVerificationException
 import com.example.core.isAppCheckRelatedError
 import com.example.data.ai.MarsedAiService
+import com.example.data.local.LocalReportStore
 import com.example.data.model.MarsedCatalog
 import com.example.data.model.MarsedReport
 import com.example.data.model.QueryMode
@@ -19,6 +20,7 @@ import com.example.data.network.UrlFetchResult
 import com.example.data.repository.MarsedReportRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -29,6 +31,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val TAG = "MarsedViewModel"
 
@@ -67,6 +70,7 @@ data class MarsedUiState(
     val analysisState: AnalysisState = AnalysisState.Idle,
     val activeReport: MarsedReport? = null,
     val activeReportSavedId: String? = null,
+    val activeReportLocalId: String? = null,
     val isSavingReport: Boolean = false,
     val chatMessages: List<ReportChatMessage> = emptyList(),
     val chatStreamingText: String? = null,
@@ -165,6 +169,23 @@ class MarsedViewModel(
 
     fun openSignInPrompt() {
         _uiState.update { it.copy(showSignInPromptDialog = true) }
+    }
+
+    fun restoreLocalReport(localStore: LocalReportStore) {
+        if (_uiState.value.activeReport != null) return
+        viewModelScope.launch {
+            val stored = runCatching {
+                withContext(Dispatchers.IO) { localStore.loadLatest() }
+            }.onFailure { Log.e(TAG, "Local report restore failed", it) }.getOrNull() ?: return@launch
+            _uiState.update { state ->
+                if (state.activeReport != null) state else state.copy(
+                    activeReport = stored.report,
+                    activeReportLocalId = stored.localId,
+                    activeReportSavedId = stored.report.id.takeIf { it.isNotBlank() },
+                    chatMessages = stored.report.chatMessages,
+                )
+            }
+        }
     }
 
     fun clearAnalysisError() {
@@ -293,6 +314,7 @@ class MarsedViewModel(
                         analysisState = AnalysisState.Idle,
                         activeReport = report,
                         activeReportSavedId = null,
+                        activeReportLocalId = null,
                         chatMessages = emptyList(),
                         chatStreamingText = null,
                         chatError = null,
@@ -326,6 +348,7 @@ class MarsedViewModel(
             it.copy(
                 activeReport = report,
                 activeReportSavedId = report.id.takeIf { id -> id.isNotBlank() },
+                activeReportLocalId = null,
                 chatMessages = report.chatMessages,
                 chatStreamingText = null,
                 chatError = null,
@@ -352,51 +375,71 @@ class MarsedViewModel(
         }
     }
 
-    fun saveActiveReport(repository: MarsedReportRepository, isSignedIn: Boolean) {
+    fun saveActiveReport(repository: MarsedReportRepository, isSignedIn: Boolean, localStore: LocalReportStore) {
         val state = _uiState.value
         val report = state.activeReport ?: run {
             _uiState.update { it.copy(snackbarMessage = "لا يوجد تقرير نشط لحفظه.") }
             return
         }
         if (state.isSavingReport || state.activeReportSavedId != null) return
-        if (!isSignedIn) {
-            _uiState.update {
-                it.copy(
-                    showSignInPromptDialog = true,
-                    snackbarMessage = "التقرير جاهز. سجّل الدخول لحفظه في أرشيفك السحابي.",
-                )
-            }
-            return
-        }
-
         viewModelScope.launch {
             _uiState.update { it.copy(isSavingReport = true, snackbarMessage = null) }
             val toSave = report.copy(chatMessages = state.chatMessages)
+            val localResult = runCatching {
+                withContext(Dispatchers.IO) { localStore.save(toSave, state.activeReportLocalId) }
+            }
+            val localId = localResult.getOrNull()
+            if (localId != null) {
+                _uiState.update { it.copy(activeReportLocalId = localId, activeReport = toSave) }
+            } else {
+                Log.e(TAG, "Local report save failed", localResult.exceptionOrNull())
+            }
+            if (!isSignedIn) {
+                _uiState.update {
+                    it.copy(
+                        isSavingReport = false,
+                        snackbarMessage = if (localId != null) {
+                            "تم حفظ التقرير على هذا الجهاز. سجّل الدخول لاحقاً لمزامنته مع الأرشيف السحابي."
+                        } else {
+                            "تعذر حفظ التقرير على الجهاز: " + (localResult.exceptionOrNull()?.localizedMessage ?: "خطأ غير معروف")
+                        },
+                    )
+                }
+                return@launch
+            }
             val result = repository.saveReport(toSave)
             result.fold(
                 onSuccess = { docId ->
+                    val cloudReport = toSave.copy(id = docId)
+                    if (localId != null) {
+                        runCatching { withContext(Dispatchers.IO) { localStore.save(cloudReport, localId) } }
+                            .onFailure { Log.e(TAG, "Failed to update local cloud ID", it) }
+                    }
                     _uiState.update {
                         it.copy(
                             isSavingReport = false,
                             activeReportSavedId = docId,
-                            activeReport = report.copy(id = docId, chatMessages = state.chatMessages),
-                            snackbarMessage = "تم حفظ التقرير سحابياً بنجاح. معرّف التقرير: $docId",
+                            activeReport = cloudReport,
+                            snackbarMessage = "تم حفظ التقرير في الأرشيف السحابي بنجاح.",
                         )
                     }
                 },
                 onFailure = { err ->
-                    Log.e(TAG, "Report save failed", err)
+                    Log.e(TAG, "Cloud report save failed", err)
                     _uiState.update {
                         it.copy(
                             isSavingReport = false,
-                            snackbarMessage = "فشل الحفظ السحابي: " + (err.localizedMessage ?: err.javaClass.simpleName),
+                            snackbarMessage = if (localId != null) {
+                                "التقرير محفوظ على الجهاز، لكن تعذرت مزامنته سحابياً: " + (err.localizedMessage ?: err.javaClass.simpleName)
+                            } else {
+                                "فشل الحفظ: " + (err.localizedMessage ?: err.javaClass.simpleName)
+                            },
                         )
                     }
                 }
             )
         }
     }
-
     fun sendChatMessage(
         messageText: String,
         repository: MarsedReportRepository?,
