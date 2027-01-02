@@ -3,6 +3,8 @@ package com.example.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -184,6 +186,16 @@ fun ReportScreen(
     var showExportMenu by remember { mutableStateOf(false) }
     var showPlaybookDialog by remember { mutableStateOf(false) }
     var isExporting by remember { mutableStateOf(false) }
+    var pendingDownload by remember { mutableStateOf<ByteArray?>(null) }
+    val downloadLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        val bytes = pendingDownload
+        pendingDownload = null
+        if (uri != null && bytes != null) {
+            runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("تعذر فتح ملف التنزيل للكتابة.") }
+                .onSuccess { Toast.makeText(context, "تم تنزيل الملف بنجاح.", Toast.LENGTH_SHORT).show() }
+                .onFailure { Toast.makeText(context, "تعذر حفظ الملف: " + it.localizedMessage, Toast.LENGTH_LONG).show() }
+        }
+    }
 
     val sortedIntents = remember(report.intents, intentPriorityFilter) {
         report.intents
@@ -405,6 +417,35 @@ fun ReportScreen(
                                         modifier = Modifier.testTag("export_menu_pdf"),
                                     )
                                     DropdownMenuItem(
+                                        text = { Text("تنزيل التقرير كنص TXT") },
+                                        leadingIcon = { Icon(Icons.Rounded.Description, null) },
+                                        onClick = {
+                                            showExportMenu = false
+                                            pendingDownload = report.toShareableText().toByteArray(Charsets.UTF_8)
+                                            downloadLauncher.launch("MARSED_report.txt")
+                                        },
+                                        modifier = Modifier.testTag("download_menu_txt"),
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("تنزيل التقرير PDF") },
+                                        leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, null) },
+                                        onClick = {
+                                            showExportMenu = false
+                                            isExporting = true
+                                            coroutineScope.launch {
+                                                runCatching {
+                                                    val file = withContext(Dispatchers.IO) { ReportExporter.exportPdfFile(context, report) }
+                                                    pendingDownload = withContext(Dispatchers.IO) { file.readBytes() }
+                                                    downloadLauncher.launch("MARSED_report.pdf")
+                                                }.onFailure {
+                                                    Toast.makeText(context, "تعذر تجهيز ملف PDF: " + it.localizedMessage, Toast.LENGTH_LONG).show()
+                                                }
+                                                isExporting = false
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("download_menu_pdf"),
+                                    )
+                                    DropdownMenuItem(
                                         text = { Text("تصدير CSV (Excel)") },
                                         leadingIcon = { Icon(Icons.Rounded.TableChart, null) },
                                         onClick = {
@@ -415,12 +456,8 @@ fun ReportScreen(
                                                     val csvFile = withContext(Dispatchers.IO) {
                                                         ReportExporter.exportCsvFile(context, report)
                                                     }
-                                                    ReportExporter.shareFile(
-                                                        context = context,
-                                                        file = csvFile,
-                                                        mimeType = "text/csv",
-                                                        chooserTitle = "مشاركة تقرير CSV",
-                                                    )
+                                                    pendingDownload = csvFile.readBytes()
+                                                    downloadLauncher.launch("MARSED_report.csv")
                                                 }.onFailure {
                                                     Toast.makeText(context, "تعذّر تصدير ملف CSV.", Toast.LENGTH_SHORT).show()
                                                 }
