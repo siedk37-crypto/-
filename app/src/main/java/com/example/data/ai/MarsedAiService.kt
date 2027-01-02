@@ -18,6 +18,7 @@ import com.example.data.model.RelatedSourceItem
 import com.example.data.model.ReportChatMessage
 import com.example.data.model.SourceMode
 import com.example.data.model.TimestampInsight
+import com.example.data.analytics.CommentEvidenceValidator
 import com.example.data.network.CommentProcessor
 import com.example.data.network.ProcessedCommentsBundle
 import com.example.data.network.RawYouTubeComment
@@ -553,14 +554,22 @@ class MarsedAiService(
             normNeg = (100 - normPos - normNeu).coerceIn(0, 100)
         }
 
+        val sourceCommentTexts = commentsBundle?.keptComments.orEmpty().map { it.text }
         val intents = json.optJSONArray("intents").toObjectList { obj ->
+            val verifiedQuotes = CommentEvidenceValidator.filterVerifiedQuotes(
+                candidates = obj.optJSONArray("evidenceQuotes").toStringList(5, 350),
+                sourceComments = sourceCommentTexts,
+            )
+            val requestedPriority = IntentPriority.fromRaw(obj.optString("priority"))
+            // A high-priority intent must have at least one quote verified against a collected comment.
+            val verifiedPriority = if (verifiedQuotes.isEmpty()) IntentPriority.LOW else requestedPriority
             AudienceIntent(
                 type = obj.optString("type", "سؤال يحتاج إجابة").take(120),
                 description = obj.optString("description").take(600),
-                count = obj.optInt("count", 1).coerceAtLeast(0),
-                priority = IntentPriority.fromRaw(obj.optString("priority")).name,
+                count = if (commentsBundle == null) 0 else obj.optInt("count", 1).coerceIn(0, commentsBundle.fetchedCount),
+                priority = verifiedPriority.name,
                 recommendation = obj.optString("recommendation").take(600),
-                evidenceQuotes = obj.optJSONArray("evidenceQuotes").toStringList(5, 350),
+                evidenceQuotes = verifiedQuotes,
             )
         }.take(16)
 
