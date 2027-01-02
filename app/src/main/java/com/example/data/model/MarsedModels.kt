@@ -243,11 +243,9 @@ data class MarsedReport(
 
     fun evidenceBreakdown(): EvidenceBreakdown {
         val grouped = relatedSources.groupBy { it.evidenceCategory() }
-        val directComments = when {
-            fetchedCommentsCount > 0 -> fetchedCommentsCount
-            highlightComments.isNotEmpty() -> highlightComments.size
-            else -> 0
-        }
+        // Highlight comments are selected examples, not a complete sample count.
+        // Never present their number as the number of comments collected.
+        val directComments = fetchedCommentsCount.coerceAtLeast(0)
         return EvidenceBreakdown(
             commentsCount = directComments,
             discussions = grouped[EvidenceCategory.DISCUSSIONS].orEmpty(),
