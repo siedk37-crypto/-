@@ -1,6 +1,9 @@
 package com.example
 
 import android.os.Bundle
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -63,6 +66,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.core.attemptAutoSignIn
 import com.example.core.configureAppCheck
+import com.example.BuildConfig
 import com.example.data.repository.MarsedReportRepository
 import com.example.ui.MarsedTab
 import com.example.ui.MarsedUiState
@@ -74,6 +78,8 @@ import com.example.ui.screens.ReportChatScreen
 import com.example.ui.screens.ReportScreen
 import com.example.ui.theme.MarsedTheme
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
+import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import java.io.File
@@ -113,6 +119,39 @@ class MainActivity : ComponentActivity() {
 
         // STEP 1: Configure Firebase App Check with launch intent before UI, ViewModels, or Firebase ops
         configureAppCheck(this, intent)
+
+        // In debug builds, request a token so Firebase creates its local debug secret,
+        // then show that secret for registration in Firebase Console. Never shown in release.
+        if (BuildConfig.DEBUG) {
+            runCatching {
+                FirebaseAppCheck.getInstance().getToken(false).addOnCompleteListener { task ->
+                    val persistenceKey = runCatching { FirebaseApp.getInstance().persistenceKey }.getOrNull()
+                    val debugToken = persistenceKey?.let { key ->
+                        getSharedPreferences(
+                            "com.google.firebase.appcheck.debug.store.$key",
+                            Context.MODE_PRIVATE
+                        ).getString("com.google.firebase.appcheck.debug.DEBUG_SECRET", null)
+                    }
+                    if (task.isSuccessful && !debugToken.isNullOrBlank()) {
+                        runOnUiThread {
+                            android.app.AlertDialog.Builder(this)
+                                .setTitle("رمز App Check الخاص بهذا الهاتف")
+                                .setMessage("سجّل الرمز التالي في Firebase Console > App Check > Debug tokens. لا تشاركه مع أي شخص.\\n\\n$debugToken")
+                                .setPositiveButton("نسخ الرمز") { _, _ ->
+                                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("Firebase App Check debug token", debugToken))
+                                }
+                                .setNegativeButton("إغلاق", null)
+                                .show()
+                        }
+                    } else {
+                        android.util.Log.e("MARSED_APPCHECK", "Could not obtain the local App Check debug token.", task.exception)
+                    }
+                }
+            }.onFailure { error ->
+                android.util.Log.e("MARSED_APPCHECK", "Could not request App Check debug token.", error)
+            }
+        }
 
         enableEdgeToEdge()
 
