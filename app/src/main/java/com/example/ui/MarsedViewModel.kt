@@ -407,7 +407,7 @@ class MarsedViewModel(
                 }
                 return@launch
             }
-            val result = repository.saveReport(toSave)
+            val result = repository.saveReport(toSave, stableDocumentId = localId)
             result.fold(
                 onSuccess = { docId ->
                     val cloudReport = toSave.copy(id = docId)
