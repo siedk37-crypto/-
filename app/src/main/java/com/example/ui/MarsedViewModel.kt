@@ -353,16 +353,24 @@ class MarsedViewModel(
     }
 
     fun saveActiveReport(repository: MarsedReportRepository, isSignedIn: Boolean) {
-        if (!isSignedIn) {
-            _uiState.update { it.copy(showSignInPromptDialog = true) }
+        val state = _uiState.value
+        val report = state.activeReport ?: run {
+            _uiState.update { it.copy(snackbarMessage = "لا يوجد تقرير نشط لحفظه.") }
             return
         }
-        val state = _uiState.value
-        val report = state.activeReport ?: return
         if (state.isSavingReport || state.activeReportSavedId != null) return
+        if (!isSignedIn) {
+            _uiState.update {
+                it.copy(
+                    showSignInPromptDialog = true,
+                    snackbarMessage = "التقرير جاهز. سجّل الدخول لحفظه في أرشيفك السحابي.",
+                )
+            }
+            return
+        }
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isSavingReport = true) }
+            _uiState.update { it.copy(isSavingReport = true, snackbarMessage = null) }
             val toSave = report.copy(chatMessages = state.chatMessages)
             val result = repository.saveReport(toSave)
             result.fold(
@@ -372,15 +380,16 @@ class MarsedViewModel(
                             isSavingReport = false,
                             activeReportSavedId = docId,
                             activeReport = report.copy(id = docId, chatMessages = state.chatMessages),
-                            snackbarMessage = "تم حفظ التقرير في الأرشيف السحابي بنجاح.",
+                            snackbarMessage = "تم حفظ التقرير سحابياً بنجاح. معرّف التقرير: $docId",
                         )
                     }
                 },
                 onFailure = { err ->
+                    Log.e(TAG, "Report save failed", err)
                     _uiState.update {
                         it.copy(
                             isSavingReport = false,
-                            snackbarMessage = err.localizedMessage ?: "تعذّر حفظ التقرير في الأرشيف.",
+                            snackbarMessage = "فشل الحفظ السحابي: " + (err.localizedMessage ?: err.javaClass.simpleName),
                         )
                     }
                 }
