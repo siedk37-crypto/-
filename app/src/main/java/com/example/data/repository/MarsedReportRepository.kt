@@ -7,6 +7,7 @@ import com.example.core.handleFirestoreError
 import com.example.data.model.MarsedReport
 import com.example.data.model.ReportChatMessage
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -23,11 +24,24 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
 class MarsedReportRepository(private val db: FirebaseFirestore) {
-    constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
-    )
+    constructor(context: Context) : this(createFirestore(context.applicationContext))
+
+    companion object {
+        private fun createFirestore(context: Context): FirebaseFirestore {
+            val app = FirebaseApp.getApps(context).firstOrNull {
+                it.name == FirebaseApp.DEFAULT_APP_NAME
+            } ?: FirebaseApp.initializeApp(context)
+                ?: throw IllegalStateException(
+                    "FirebaseApp الافتراضي غير مهيأ. تحقق من إعداد Google Services " +
+                        "ومطابقة applicationId مع ملف Firebase Android."
+                )
+
+            return FirebaseFirestore.getInstance(
+                app,
+                context.getString(R.string.firestore_database_id)
+            )
+        }
+    }
 
     private val auth = Firebase.auth
 

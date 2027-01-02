@@ -296,9 +296,23 @@ fun configureAppCheck(context: Context, intent: Intent?): AppCheckInitState {
         appNameProvider = { FirebaseApp.getInstance().name },
         persistenceKeyProvider = { FirebaseApp.getInstance().persistenceKey },
         ensureFirebaseApp = {
-            if (FirebaseApp.getApps(context).isEmpty()) {
-                FirebaseApp.initializeApp(context)
+            // Firebase may contain named secondary apps; their presence does not mean
+            // that the default app used by Auth and Firestore has been initialized.
+            val defaultApp = FirebaseApp.getApps(context).firstOrNull {
+                it.name == FirebaseApp.DEFAULT_APP_NAME
             }
+            if (defaultApp == null) {
+                val initialized = FirebaseApp.initializeApp(context)
+                    ?: throw IllegalStateException(
+                        "تعذر إنشاء FirebaseApp الافتراضي. تحقق من تضمين app/google-services.json " +
+                            "ومطابقة applicationId مع إعداد Android في Firebase Console."
+                    )
+                check(initialized.name == FirebaseApp.DEFAULT_APP_NAME) {
+                    "Firebase لم ينشئ التطبيق الافتراضي المطلوب لـ Auth وFirestore."
+                }
+            }
+            // Fail at the initialization boundary, before any Firebase-dependent UI starts.
+            FirebaseApp.getInstance(FirebaseApp.DEFAULT_APP_NAME)
         },
         recaptchaKeyProvider = { resolveRecaptchaSiteKey(context) },
         installProvider = { provider, siteKey ->

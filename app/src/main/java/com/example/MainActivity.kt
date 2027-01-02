@@ -120,6 +120,20 @@ class MainActivity : ComponentActivity() {
         // STEP 1: Configure Firebase App Check with launch intent before UI, ViewModels, or Firebase ops
         val appCheckInitState = configureAppCheck(this, intent)
 
+        // Never enter Compose/ViewModels when the default Firebase app is unavailable:
+        // Auth and Firestore are accessed during composition and would otherwise crash.
+        if (appCheckInitState is AppCheckInitState.Failed &&
+            appCheckInitState.stage == "firebase_app_init"
+        ) {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("تعذر تهيئة Firebase")
+                .setMessage(appCheckInitState.reason)
+                .setCancelable(false)
+                .setPositiveButton("إغلاق") { _, _ -> finish() }
+                .show()
+            return
+        }
+
         enableEdgeToEdge()
 
         setContent {
