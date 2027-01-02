@@ -76,10 +76,25 @@ import com.example.ui.theme.MarsedTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Keep the previous fatal startup exception so it can be shown on the next launch.
+        val crashFile = File(filesDir, "marsed-startup-crash.txt")
+        val previousCrash = runCatching { crashFile.takeIf { it.exists() }?.readText() }.getOrNull()
+        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching {
+                crashFile.writeText(
+                    "MARSED startup crash\nThread: ${thread.name}\n" +
+                        error.stackTraceToString().take(24000)
+                )
+            }
+            previousHandler?.uncaughtException(thread, error)
+        }
 
         // STEP 1: Configure Firebase App Check with launch intent before UI, ViewModels, or Firebase ops
         configureAppCheck(this, intent)
@@ -87,6 +102,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         setContent {
+            var startupCrash by remember { mutableStateOf(previousCrash) }
             val marsedViewModel: MarsedViewModel = viewModel()
             val uiState by marsedViewModel.uiState.collectAsStateWithLifecycle()
             val systemDark = isSystemInDarkTheme()
@@ -98,6 +114,24 @@ class MainActivity : ComponentActivity() {
                     uiState = uiState,
                     isDarkTheme = effectiveDark,
                 )
+                if (!startupCrash.isNullOrBlank()) {
+                    AlertDialog(
+                        onDismissRequest = {
+                            startupCrash = null
+                            runCatching { crashFile.delete() }
+                        },
+                        title = { Text("سجل تعطل سابق للتطبيق") },
+                        text = { Text(startupCrash!!.take(12000)) },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                startupCrash = null
+                                runCatching { crashFile.delete() }
+                            }) {
+                                Text("إغلاق")
+                            }
+                        },
+                    )
+                }
             }
         }
     }
@@ -166,14 +200,20 @@ private fun MarsedAppShell(
 
     // Silent background auto-sign-in attempt on startup
     LaunchedEffect(Unit) {
-        val credentialManager = CredentialManager.create(context)
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = { currentUser = Firebase.auth.currentUser },
-            onUnauthenticated = {},
-            scope = scope,
-        )
+        // Credential Manager availability varies by Android/device configuration.
+        // Sign-in is optional; it must never terminate the main app at startup.
+        runCatching {
+            val credentialManager = CredentialManager.create(context)
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+                onUnauthenticated = {},
+                scope = scope,
+            )
+        }.onFailure { error ->
+            android.util.Log.e("MARSED_STARTUP", "Automatic sign-in initialization failed", error)
+        }
     }
 
     LaunchedEffect(uiState.snackbarMessage) {
