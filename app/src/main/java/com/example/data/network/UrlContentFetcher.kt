@@ -178,7 +178,11 @@ class UrlContentFetcher {
                 .build()
             client.newCall(request).execute().use { response ->
                 val raw = readLimitedUtf8(response, 512_000L)
-                val json = JSONObject(raw)
+                val json = try {
+                    JSONObject(raw)
+                } catch (_: Exception) {
+                    return@use emptyList<String>() to "خدمة جلب التعليقات رفضت الطلب (HTTP ${response.code})."
+                }
                 if (!response.isSuccessful) {
                     val reason = json.optString("message").ifBlank {
                         json.optString("error").ifBlank { "تعذر جلب تعليقات YouTube." }
