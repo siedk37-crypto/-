@@ -22,6 +22,15 @@ object CommentEvidenceValidator {
             .toList()
     }
 
+    fun countMatchingComments(verifiedQuotes: List<String>, sourceComments: List<String>): Int {
+        if (verifiedQuotes.isEmpty() || sourceComments.isEmpty()) return 0
+        val normalizedQuotes = verifiedQuotes.map(::normalize).filter { it.isNotBlank() }
+        return sourceComments.count { comment ->
+            val normalizedComment = normalize(comment)
+            normalizedQuotes.any { quote -> normalizedComment.contains(quote) }
+        }
+    }
+
     private fun normalize(value: String): String =
         value.lowercase().replace(Regex("\\s+"), " ").trim()
 }
