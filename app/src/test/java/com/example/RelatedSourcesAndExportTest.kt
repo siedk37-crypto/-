@@ -318,9 +318,63 @@ class RelatedSourcesAndExportTest {
         assertEquals("المادة تشرح أسباب ارتفاع تكلفة الشحن وتعرض حلولاً عملية.", report.contentSummary)
         assertEquals(2, report.contentTopics.size)
         assertEquals(2, report.contentKeyPoints.size)
+        assertEquals("تم جلب نص الصفحة/المقال المتاح آلياً؛ قد لا يشمل أجزاء ديناميكية أو محتوى محمياً.", report.contentBasis)
         assertTrue(report.toShareableText().contains("أولاً: تحليل المادة الأصلية"))
         assertTrue(ReportExporter.buildCsvContent(report).contains("content_summary"))
         assertTrue(ReportExporter.buildPdfBlocks(report).any { it.text == "أولاً: تحليل المادة الأصلية" })
+    }
+
+    @Test
+    fun aiService_doesNotCreateOriginalContentSummaryWithoutFetchedSourceText() = runBlocking {
+        val fakeJson = """
+            {
+              "summary": "تحليل عام",
+              "contentSummary": "تفاصيل مزعومة لا تستند إلى مصدر.",
+              "contentTopics": ["محور مختلق"],
+              "contentKeyPoints": ["نقطة مختلقة"],
+              "sentimentPositive": 34,
+              "sentimentNeutral": 33,
+              "sentimentNegative": 33,
+              "confidenceScore": 50,
+              "sampleCountLabel": "استكشاف عام",
+              "intents": [],
+              "proArguments": [],
+              "conArguments": [],
+              "unansweredQuestions": [],
+              "unexpectedInsights": [],
+              "expandedKeywords": [],
+              "countryComparisons": [],
+              "dialectAndSarcasmNote": "",
+              "contentVsCommentsSummary": "",
+              "emotions": [],
+              "timestampInsights": [],
+              "limitations": "لا يوجد نص للمادة.",
+              "sourceNotes": "استكشاف عام."
+            }
+        """.trimIndent()
+        val aiService = MarsedAiService(
+            appCheckVerifier = {
+                AppCheckTokenResult.Success(
+                    provider = AppCheckProviderType.DEBUG,
+                    isDebugBuild = true,
+                    expireTimeMillis = System.currentTimeMillis() + 3_600_000L,
+                    hasPersistedDebugSecret = true,
+                )
+            },
+            reportGeneratorOverride = { fakeJson },
+        )
+        val report = aiService.analyzeOpinion(
+            query = "موضوع عام",
+            queryMode = QueryMode.URL,
+            countries = listOf("مصر"),
+            userComments = "تعليق واحد",
+            fetchedUrlTitle = "عنوان فقط",
+            fetchedUrlExcerpt = null,
+        )
+        assertTrue(report.contentSummary.isBlank())
+        assertTrue(report.contentTopics.isEmpty())
+        assertTrue(report.contentKeyPoints.isEmpty())
+        assertTrue(report.contentBasis.contains("لم يتم جلب نص"))
     }
 
 }
